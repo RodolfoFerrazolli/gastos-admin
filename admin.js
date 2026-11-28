@@ -8,7 +8,7 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '6';
+const VERSAO_ADMIN = '7';
 
 (() => {
   'use strict';
@@ -102,6 +102,27 @@ const VERSAO_ADMIN = '6';
   try { TOKEN = localStorage.getItem('adm_token') || ''; } catch (e) { TOKEN = ''; }
   let INFO = {};
   try { INFO = JSON.parse(localStorage.getItem('adm_info') || '{}') || {}; } catch (e) { INFO = {}; }
+  // ---- v7: o botão Salvar fica apagado até alguma coisa mudar (e apaga de novo se voltar ao que era) ----
+  function estadoCampos(caixa) {
+    return JSON.stringify([...caixa.querySelectorAll('input, select, textarea, button.campo-data')]
+      .filter(e => e.type !== 'file' && !e.readOnly)
+      .map(e => (e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value)));
+  }
+  function conferirSalvar(caixa) {
+    const v = caixa && caixa._vigia;
+    if (!v || !document.body.contains(v.botao)) return;
+    v.botao.disabled = estadoCampos(caixa) === v.inicial;
+  }
+  function vigiarSalvar(caixa, botao) {
+    if (!caixa || !botao) return;
+    caixa._vigia = { botao, inicial: estadoCampos(caixa) };
+    botao.disabled = true;
+    if (caixa._vigiando) return;
+    caixa._vigiando = true;
+    caixa.addEventListener('input', () => conferirSalvar(caixa));
+    caixa.addEventListener('change', () => conferirSalvar(caixa));
+    try { new MutationObserver(() => conferirSalvar(caixa)).observe(caixa, { childList: true, subtree: true }); } catch (e) { /* sem observador */ }
+  }
   function guardar(chave, valor) {
     try { if (valor == null) localStorage.removeItem(chave); else localStorage.setItem(chave, valor); } catch (e) { /* sem armazenamento */ }
     // v5: o service worker usa a chave do aparelho para mandar os pedidos do 🐞 com o app fechado
@@ -187,6 +208,7 @@ const VERSAO_ADMIN = '6';
       D.lancamentos.sort((a, b) => (b.dataHora || 0) - (a.dataHora || 0));
       atualizarContadores();
       redesenhar();
+      religarAvisosSeCaiu(); // v7
       return true;
     } catch (e) {
       if (!(e instanceof ErroSessao) && !silencioso) aviso('Não foi possível carregar: ' + erroMsg(e), 5000);
@@ -983,6 +1005,7 @@ const VERSAO_ADMIN = '6';
     $('lanc-editar-corpo').innerHTML = html;
     travarBanco();
     somaItens();
+    vigiarSalvar($('lanc-editar-corpo'), $('le-salvar')); // v7
     return true;
   };
   function travarBanco() {
@@ -1172,6 +1195,7 @@ const VERSAO_ADMIN = '6';
       (c.organizador ? '<button class="botao" type="button" disabled>★ É o organizador</button>' : '<button class="botao" type="button" data-organizador>★ Tornar organizador</button>') + '</div>' +
       '<div style="margin:0 14px 20px"><button class="botao perigo grande" style="min-height:48px;font-size:16px" type="button" data-excluir-pessoa>Excluir pessoa</button></div>';
     $('pessoa-corpo').innerHTML = html;
+    $('pessoa-corpo').querySelectorAll('[data-salvar]').forEach(b => vigiarSalvar(b.closest('.edit-lin'), b)); // v7
     return true;
   };
   $('pessoa-corpo').addEventListener('click', async (e) => {
@@ -1432,6 +1456,7 @@ const VERSAO_ADMIN = '6';
       '<label class="add" for="ve-foto"><span>＋</span>Adicionar</label><input type="file" id="ve-foto" accept="image/*" multiple hidden></div>' +
       '<p class="erro" id="ve-erro"></p>' +
       '<div class="acoes" style="margin:18px 0"><button class="botao" type="button" data-voltar-form>Cancelar</button><button class="botao primario" type="button" id="ve-salvar">Salvar</button></div></div>';
+    vigiarSalvar($('veiculo-editar-corpo'), $('ve-salvar')); // v7
     return true;
   };
   /** v6: lê a foto, diminui (lado maior 1600 px) e manda para o veículo. */
@@ -1612,6 +1637,7 @@ const VERSAO_ADMIN = '6';
       '<div class="acoes" style="margin:18px 0 10px"><button class="botao" type="button" data-voltar-form>Cancelar</button><button class="botao primario" type="button" id="ge-salvar">Salvar</button></div>' +
       '<button class="botao perigo largo-adm" type="button" id="ge-excluir">Excluir ' + esc(t[1].toLowerCase()) + '</button></div>';
     $('gasto-editar-corpo').innerHTML = html;
+    vigiarSalvar($('gasto-editar-corpo'), $('ge-salvar')); // v7
     return true;
   };
   $('gasto-editar-corpo').addEventListener('click', async (e) => {
@@ -1739,7 +1765,7 @@ const VERSAO_ADMIN = '6';
       `<div class="m-resposta${melhoriaConcluida(m) ? '' : ' oculto'}" data-resposta-caixa><label data-resposta-rotulo>${rotuloResposta(m.situacao)}</label>` +
       `<textarea data-resposta rows="2" maxlength="1000" placeholder="${m.situacao === 'Descartado' ? 'Explique por que não vai ser feito' : 'Ex.: Arrumado na versão nova!'}">${esc(m.resposta || '')}</textarea>` +
       '<p class="dica-txt">Quem pediu vê esta mensagem no app, junto com o aviso.</p></div>' +
-      '<div class="acoes" style="margin:12px 0 0"><button class="botao pequeno perigo" type="button" data-excluir-melh>Excluir</button><button class="botao pequeno primario" type="button" data-salvar-melh>Salvar</button></div></div>';
+      '<div class="acoes" style="margin:12px 0 0"><button class="botao pequeno perigo" type="button" data-excluir-melh>Excluir</button><button class="botao pequeno primario" type="button" data-salvar-melh' + (ras ? '' : ' disabled') + '>Salvar</button></div></div>';
     }).join('')
       : `<div class="vazio-adm">${MF === 'pendentes' ? 'Nenhum pedido pendente.' : 'Nenhum pedido aqui.'}</div>`;
     $('melh-corpo').innerHTML = html;
@@ -1761,6 +1787,8 @@ const VERSAO_ADMIN = '6';
     const marca = cab.querySelector('.rascunho');
     if (!igual && !marca) cab.insertAdjacentHTML('beforeend', '<span class="rascunho">não salvo</span>');
     if (igual && marca) marca.remove();
+    const sv = caixa.querySelector('[data-salvar-melh]'); // v7: o Salvar só acende com alguma mudança
+    if (sv) sv.disabled = igual;
   }
   function aplicarFilaMelh() {
     FILA_MELH.forEach((f) => { const m = (D.melhorias || []).find(x => x.id === f.id); if (m) Object.assign(m, f.dados); });
@@ -1953,10 +1981,20 @@ const VERSAO_ADMIN = '6';
       `<button class="mini-btn" type="button" data-add>+ Adicionar ${cat ? 'categoria' : 'forma de pagamento'}</button>` +
       '<button class="botao primario grande" type="button" data-salvar-listas style="margin-top:18px">Salvar listas</button>' +
       '<p class="dica-txt">Salva as categorias e as formas de pagamento juntas. Lançamentos antigos não mudam.</p></div>';
+    conferirListas();
   };
   function lerListaAtual() {
     LISTAS_EDIT[LISTA_ABA] = [...$('listas-corpo').querySelectorAll('[data-item]')].map(i => i.value);
   }
+  /** v7: o "Salvar listas" só acende se as listas mudaram. */
+  function conferirListas() {
+    const b = $('listas-corpo').querySelector('[data-salvar-listas]');
+    if (!b || !LISTAS_EDIT) return;
+    lerListaAtual();
+    const limpar = (l) => (l || []).map(x => String(x).trim()).filter(Boolean);
+    b.disabled = JSON.stringify([limpar(LISTAS_EDIT.categorias), limpar(LISTAS_EDIT.meios)]) === JSON.stringify([limpar(D.listas.categorias), limpar(D.listas.meios)]);
+  }
+  $('listas-corpo').addEventListener('input', conferirListas);
   $('listas-corpo').addEventListener('click', async (e) => {
     const t = e.target;
     const aba = t.closest('[data-lista-aba]');
@@ -2000,6 +2038,7 @@ const VERSAO_ADMIN = '6';
         : `<p class="erro-txt">${!c.codigo ? 'Falta criar a propriedade CODIGO_GRUPO no Apps Script.' : 'O endereço do app ainda não é conhecido: abra o app uma vez (ele avisa o servidor sozinho) ou informe abaixo.'}</p>`) +
       `<label for="cv-url">Endereço do app das pessoas</label><input id="cv-url" placeholder="https://seu-usuario.github.io/gastos/" value="${esc(c.urlApp || '')}">` +
       '<button class="botao primario" type="button" data-salvar-url style="margin-top:12px;width:100%">Salvar endereço</button></div>';
+    vigiarSalvar($('convite-corpo'), $('convite-corpo').querySelector('[data-salvar-url]')); // v7
   };
   $('convite-corpo').addEventListener('click', async (e) => {
     if (e.target.closest('[data-copiar-convite]')) { copiar(linkConvite()); return; }
@@ -2063,6 +2102,7 @@ const VERSAO_ADMIN = '6';
         TIPOS_AVISO.map(([k, t, s]) => `<button type="button" class="av-lin" data-av-tipo="${k}" role="switch" aria-checked="${meu.tipos[k]}"><span>${t}${s ? `<small>${s}</small>` : ''}</span>` +
           `<span class="chave${meu.tipos[k] ? ' on' : ''}"></span></button>`).join('') +
         '<div class="botoes-linha"><button class="botao pequeno" type="button" data-av-teste>Mandar um aviso de teste</button></div><div data-av-msg></div>';
+      html += '</div><div class="caixa" id="av-diag">' + htmlDiag(); // v7: testar passo a passo
     } else {
       html += '<h4>Avisos neste celular</h4><p class="dica-txt">Receba um aviso no celular, mesmo com o app fechado, quando chegar um pedido de melhoria, um pedido de código de senha ou um pedido de cadastro de quem foi excluído.</p>' +
         '<button class="botao primario" type="button" data-av-ligar>🔔 Ligar os avisos neste celular</button><div data-av-msg></div>';
@@ -2075,24 +2115,149 @@ const VERSAO_ADMIN = '6';
       '<p class="dica-txt" style="margin:10px 4px">Cada aparelho liga os avisos uma vez (o Chrome pergunta se pode mostrar notificações). No celular, o ícone do app fica marcado enquanto o aviso não for aberto.</p>';
     $('avisos-corpo').innerHTML = html;
   }
+  /** Inscreve este celular no Google (se precisar) e avisa o servidor. */
+  async function inscrever(st) {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    const chave = chaveB64(st.publica);
+    if (sub && sub.options && sub.options.applicationServerKey) {
+      const atual = new Uint8Array(sub.options.applicationServerKey);
+      if (atual.length !== chave.length || atual.some((x, i) => x !== chave[i])) { await sub.unsubscribe(); sub = null; } // a chave do servidor mudou
+    }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
+    const r = await chamar('admAvisosLigar', { endpoint: sub.endpoint, aparelho: descricaoAparelho(), id: await AdminFundo.lerConfig('avisosId', '') });
+    await AdminFundo.gravarConfig('chaveAvisos', r.chave);
+    await AdminFundo.gravarConfig('avisosId', r.id);
+    return sub;
+  }
+  // ---- v7: o Android/Chrome cancelou a inscrição (ex.: o outro app do mesmo endereço abriu sem permissão): liga de novo sozinho ----
+  let religarFeito = false;
+  async function religarAvisosSeCaiu() {
+    if (religarFeito) return;
+    religarFeito = true;
+    try {
+      const id = await AdminFundo.lerConfig('avisosId', '');
+      if (!id || !suportaAvisos() || Notification.permission !== 'granted') return;
+      const sub = await inscricaoAtual();
+      const st = await chamar('admAvisos');
+      if (sub && st.aparelhos.some(a => a.id === id)) return; // está tudo ligado
+      await inscrever(st);
+      marcarLigado(true);
+      aviso('🔔 O Android tinha desligado os avisos deste celular. Eles foram ligados de novo.', 6000);
+      if (TELA === 'avisos') desenharAvisos();
+    } catch (e) { /* tenta na próxima vez que o app abrir */ }
+  }
+
+  // ---- v7: testar os avisos passo a passo ----
+  const PASSOS_DIAG = ['Notificação neste celular', 'Inscrição deste celular no Google', 'Envio pelo servidor', 'Chegada no celular', 'Notificação do aviso'];
+  const DIAG = { rodando: false, passos: null, resultado: '', resultadoOk: false, resposta: null, chegou: 0, mostrado: null };
+  function htmlDiag() {
+    let h = '<h4>🔎 Testar os avisos passo a passo</h4>';
+    if (!DIAG.passos) {
+      return h + '<p class="diag-intro">O app confere cada parte do caminho do aviso, do servidor até a notificação aparecer, e mostra onde ele para. Leva uns 30 segundos.</p>' +
+        '<button class="botao primario" type="button" data-diag-comecar style="width:100%">🔎 Começar o teste</button>';
+    }
+    const ic = { ok: '✓', falhou: '✕', espera: '', pergunta: '', pulado: '–' };
+    h += '<div class="diag">' + DIAG.passos.map((p, i) => `<div class="diag-passo ${p.estado}"><span class="dp-ic">${ic[p.estado] || (i + 1)}</span><div class="dp-tx"><b>${PASSOS_DIAG[i]}</b>` +
+      `<small>${esc(p.texto || 'esperando…')}</small>` +
+      (p.estado === 'pergunta' ? '<div class="dp-bts"><button class="botao pequeno primario" type="button" data-diag-resp="sim">Apareceu</button><button class="botao pequeno" type="button" data-diag-resp="nao">Não apareceu</button></div>' : '') +
+      '</div></div>').join('') + '</div>';
+    if (DIAG.resultado) h += `<div class="diag-res${DIAG.resultadoOk ? ' ok' : ''}">${DIAG.resultado}</div>`;
+    if (!DIAG.rodando) h += '<button class="botao" type="button" data-diag-comecar style="width:100%;margin-top:10px">🔁 Testar de novo</button>';
+    return h;
+  }
+  function redesenharDiag() { const el = $('av-diag'); if (el) el.innerHTML = htmlDiag(); }
+  function passo(i, estado, texto) { DIAG.passos[i] = { estado, texto }; redesenharDiag(); }
+  function fimDiag(i, texto, resultado, ok) {
+    if (i >= 0) passo(i, ok ? 'ok' : 'falhou', texto);
+    for (let k = i + 1; k < PASSOS_DIAG.length; k++) if (DIAG.passos[k].estado === 'espera') DIAG.passos[k] = { estado: 'pulado', texto: 'não deu para conferir.' };
+    DIAG.rodando = false;
+    DIAG.resultado = resultado;
+    DIAG.resultadoOk = !!ok;
+    redesenharDiag();
+  }
+  const esperarMs = (ms) => new Promise(ok => setTimeout(ok, ms));
+  async function rodarDiagnostico() {
+    if (DIAG.rodando) return;
+    Object.assign(DIAG, { rodando: true, resultado: '', resultadoOk: false, resposta: null, chegou: 0, mostrado: null, passos: PASSOS_DIAG.map(() => ({ estado: 'espera', texto: '' })) });
+    redesenharDiag();
+    const print = ' Tire um print desta tela.';
+    // 1) notificação aqui mesmo (sem internet)
+    if (!suportaAvisos()) { fimDiag(0, 'Este navegador não mostra notificações.', '<b>Onde parou:</b> use o app instalado pelo Google Chrome.' + print); return; }
+    if (Notification.permission !== 'granted') {
+      fimDiag(0, 'As notificações deste app não estão permitidas.', '<b>Onde parou:</b> libere em Configurações › Aplicativos › Gastos Admin › Notificações (e no Chrome).' + print); return;
+    }
+    let reg;
+    try {
+      reg = await Promise.race([navigator.serviceWorker.ready, esperarMs(5000).then(() => null)]);
+      if (!reg) throw new Error('o app não terminou de abrir (service worker)');
+      await reg.showNotification('🔔 Teste neste celular', { body: 'Se você está vendo isto, o Android deixa este app mostrar notificações.', tag: 'teste-local',
+        icon: './icones/icone-192.png', badge: './icones/badge-72.png', data: { abrir: 'avisos' } });
+    } catch (e) {
+      fimDiag(0, 'O Android não deixou mostrar a notificação (' + erroMsg(e) + ').', '<b>Onde parou:</b> as notificações deste app estão bloqueadas no celular.' + print); return;
+    }
+    passo(0, 'pergunta', 'O app acabou de mostrar a notificação “🔔 Teste neste celular”, sem usar a internet. Ela apareceu?');
+    const resp = await new Promise((ok) => { DIAG.resposta = ok; });
+    if (resp !== 'sim') {
+      fimDiag(0, 'Não apareceu: o Android está escondendo as notificações deste app.',
+        '<b>Onde parou:</b> em Configurações › Aplicativos › Gastos Admin › Notificações, ligue todas as categorias (e confira o Chrome também).' + print); return;
+    }
+    passo(0, 'ok', 'Apareceu: o Android deixa este app mostrar notificações.');
+    // 2) inscrição (refaz sozinho se o Chrome cancelou)
+    passo(1, 'espera', 'conferindo…');
+    let id = await AdminFundo.lerConfig('avisosId', '');
+    try {
+      let sub = await inscricaoAtual();
+      const st = await chamar('admAvisos');
+      let refeita = false;
+      if (!sub || !st.aparelhos.some(a => a.id === id)) { sub = await inscrever(st); refeita = true; id = await AdminFundo.lerConfig('avisosId', ''); marcarLigado(true); }
+      const host = (() => { try { return new URL(sub.endpoint).host; } catch (e) { return '?'; } })();
+      passo(1, 'ok', (refeita ? 'A inscrição tinha sido cancelada e foi feita de novo agora. ' : '') + `Inscrito (${host}) e o servidor conhece este aparelho.`);
+    } catch (e) {
+      fimDiag(1, 'Não foi possível inscrever: ' + erroMsg(e), '<b>Onde parou:</b> na inscrição deste celular no Google.' + print); return;
+    }
+    // 3) o servidor manda pelo Google
+    passo(2, 'espera', 'mandando…');
+    const desde = Date.now();
+    DIAG.chegou = 0;
+    DIAG.mostrado = null;
+    let r;
+    try { r = await chamar('admAvisosTeste', id); } catch (e) {
+      fimDiag(2, 'O servidor deu erro: ' + erroMsg(e), '<b>Onde parou:</b> no servidor (Apps Script).' + print); return;
+    }
+    if (!r || !r.ok) {
+      const cod = r ? r.codigo : 0;
+      fimDiag(2, `O Google recusou o aviso (resposta ${cod}${r && r.mensagem ? ': ' + r.mensagem : ''}).`,
+        '<b>Onde parou:</b> o servidor mandou, mas o Google recusou.' + print); return;
+    }
+    passo(2, 'ok', `O Google aceitou o aviso (resposta ${r.codigo}) às ${new Date().toLocaleTimeString('pt-BR')}.`);
+    // 4) chegou no celular? (o service worker avisa)
+    passo(3, 'espera', 'esperando o aviso chegar (até 30 segundos)…');
+    for (let k = 0; k < 60 && !DIAG.chegou; k++) {
+      await esperarMs(500);
+      if (!DIAG.chegou) { const u = await AdminFundo.lerConfig('ultimoPush', 0); if (u >= desde) DIAG.chegou = u; }
+    }
+    if (!DIAG.chegou) {
+      fimDiag(3, 'O aviso não chegou neste celular em 30 segundos.', '<b>Onde parou:</b> o aviso saiu do servidor e o Google aceitou, mas ele não chegou neste celular.' + print); return;
+    }
+    passo(3, 'ok', `Chegou em ${Math.max(1, Math.round((DIAG.chegou - desde) / 1000))} s.`);
+    // 5) a notificação do aviso apareceu?
+    passo(4, 'espera', 'esperando a notificação…');
+    for (let k = 0; k < 60 && !DIAG.mostrado; k++) {
+      await esperarMs(500);
+      if (!DIAG.mostrado) { const m = await AdminFundo.lerConfig('ultimaNotificacao', null); if (m && m.em >= desde) DIAG.mostrado = m; }
+    }
+    if (!DIAG.mostrado) { fimDiag(4, 'O aviso chegou, mas não deu para saber se a notificação apareceu.', '<b>Onde parou:</b> na notificação do aviso.' + print); return; }
+    if (!DIAG.mostrado.ok) { fimDiag(4, 'O aviso chegou, mas a notificação não apareceu (' + (DIAG.mostrado.erro || 'erro') + ').', '<b>Onde parou:</b> na notificação do aviso.' + print); return; }
+    fimDiag(4, 'Apareceu: “' + (DIAG.mostrado.titulo || 'aviso') + '”.', '✅ <b>Tudo certo:</b> os avisos estão funcionando neste celular.', true);
+  }
   async function ligarAvisos(b) {
     const msg = (t, erro) => { const m = $('avisos-corpo').querySelector('[data-av-msg]'); if (m) m.innerHTML = `<p class="${erro ? 'erro-txt' : 'ok-txt'}">${esc(t)}</p>`; };
     b.disabled = true;
     try {
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') { msg('Sem a permissão de notificações, os avisos não aparecem.', true); return; }
-      const st = AV.st || await chamar('admAvisos');
-      const reg = await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      const chave = chaveB64(st.publica);
-      if (sub && sub.options && sub.options.applicationServerKey) {
-        const atual = new Uint8Array(sub.options.applicationServerKey);
-        if (atual.length !== chave.length || atual.some((x, i) => x !== chave[i])) { await sub.unsubscribe(); sub = null; } // a chave do servidor mudou
-      }
-      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
-      const r = await chamar('admAvisosLigar', { endpoint: sub.endpoint, aparelho: descricaoAparelho(), id: await AdminFundo.lerConfig('avisosId', '') });
-      await AdminFundo.gravarConfig('chaveAvisos', r.chave);
-      await AdminFundo.gravarConfig('avisosId', r.id);
+      await inscrever(AV.st || await chamar('admAvisos'));
       marcarLigado(true);
       aviso('Avisos ligados neste celular 🔔');
       await desenharAvisos();
@@ -2103,6 +2268,9 @@ const VERSAO_ADMIN = '6';
     }
   }
   $('avisos-corpo').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-diag-comecar]')) { rodarDiagnostico(); return; } // v7
+    const rd = e.target.closest('[data-diag-resp]');
+    if (rd) { if (DIAG.resposta) { const f = DIAG.resposta; DIAG.resposta = null; f(rd.dataset.diagResp); } return; }
     const lig = e.target.closest('[data-av-ligar]');
     if (lig) { ligarAvisos(lig); return; }
     const tp = e.target.closest('[data-av-tipo]');
@@ -2652,6 +2820,8 @@ const VERSAO_ADMIN = '6';
         if (D) carregar({ silencioso: true });
       }
       if (d.tipo === 'abrir') abrirPeloAviso(d.abrir);
+      if (d.tipo === 'aviso-chegou') DIAG.chegou = d.em || Date.now(); // v7: o teste passo a passo
+      if (d.tipo === 'aviso-mostrado') DIAG.mostrado = d;
     });
   }
 

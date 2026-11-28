@@ -876,3 +876,23 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 .fotos-ed .add { width: 96px; height: 96px; border-radius: 12px; border: 2px dashed #b9c7d5; display: flex; flex-direction: column; align-items: center; justify-content: center;
   color: #2f5f8f; font-weight: 700; font-size: 13px; gap: 2px; background: #fff; cursor: pointer; margin: 0; }
 .fotos-ed .add span { font-size: 24px; }
+
+/* ===================== v7: testar os avisos passo a passo ===================== */
+.diag-intro { font-size: 14px; line-height: 1.45; color: #46586b; margin: 2px 0 10px; }
+.diag { margin-top: 4px; }
+.diag-passo { display: flex; gap: 11px; align-items: flex-start; padding: 10px 0; border-top: 1px solid #eef2f6; }
+.diag-passo:first-child { border-top: 0; }
+.diag-passo .dp-ic { flex: none; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; }
+.diag-passo.ok .dp-ic { background: #e3f4e8; color: #1f7a45; }
+.diag-passo.falhou .dp-ic { background: #fdeceb; color: #b3261e; }
+.diag-passo.espera .dp-ic, .diag-passo.pulado .dp-ic { background: #eef2f6; color: #8696a7; }
+.diag-passo.pergunta .dp-ic { background: #fff3dc; color: #9a5a12; }
+.diag-passo .dp-tx { flex: 1; min-width: 0; }
+.diag-passo .dp-tx b { display: block; font-size: 15px; color: var(--azul); }
+.diag-passo .dp-tx small { display: block; font-size: 13px; color: #5d6f82; margin-top: 2px; line-height: 1.4; }
+.diag-passo.falhou .dp-tx small { color: #9b2c22; }
+.diag-passo .dp-bts { display: flex; gap: 8px; margin-top: 8px; }
+.diag-res { margin-top: 10px; border-radius: 12px; padding: 11px 12px; font-size: 14px; line-height: 1.45; background: #fff6e8; border: 1px solid #f3d9b1; color: #6e4210; }
+.diag-res b { color: #6e4210; }
+.diag-res.ok { background: #e9f6ee; border-color: #bfe0cb; color: #1f5a37; }
+.diag-res.ok b { color: #1f5a37; }

@@ -4,7 +4,7 @@
 //  Ao publicar uma versão nova, aumente o número abaixo.
 //  Só mexe nos caches que começam com "admin-" (os do app das pessoas ficam).
 // =====================================================================
-const VERSAO = 'admin-v6';
+const VERSAO = 'admin-v7';
 // v5: o pedido do 🐞 vai mesmo com o app fechado (quando a internet voltar) e os avisos no celular
 try { importScripts('./config.js', './admin-fundo.js'); } catch (e) { /* sem o segundo plano */ }
 const ARQUIVOS = [
@@ -50,18 +50,32 @@ self.addEventListener('sync', (e) => {
 });
 
 // v5: chegou um aviso (sem conteúdo): busca o texto no servidor e mostra a notificação
+// v7: avisa a página (o teste passo a passo) quando o aviso chega e quando a notificação aparece
+async function contarParaPagina(msg, chave) {
+  try { if (typeof AdminFundo !== 'undefined') await AdminFundo.gravarConfig(chave, chave === 'ultimoPush' ? msg.em : msg); } catch (x) { /* sem banco */ }
+  try { for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) c.postMessage(msg); } catch (x) { /* sem página aberta */ }
+}
 self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
+    await contarParaPagina({ tipo: 'aviso-chegou', em: Date.now() }, 'ultimoPush');
     let avisos = [];
     try { avisos = (await AdminFundo.buscarAvisos()).avisos || []; } catch (x) { avisos = []; }
     const base = { icon: './icones/icone-192.png', badge: './icones/badge-72.png', vibrate: [120, 60, 120] };
-    if (!avisos.length) {
-      // o Chrome sempre mostra alguma notificação para cada aviso recebido
-      await self.registration.showNotification('🔔 Controle de Gastos', Object.assign({ body: 'Você tem um aviso novo. Toque para abrir.', tag: 'aviso', data: { abrir: '' } }, base));
-      return;
-    }
-    for (const a of avisos.slice(-5)) {
-      await self.registration.showNotification(a.titulo || '🔔 Controle de Gastos', Object.assign({ body: a.texto || '', tag: (a.tipo || 'aviso') + ':' + (a.em || ''), data: { abrir: a.abrir || '' } }, base));
+    let titulo = '';
+    try {
+      if (!avisos.length) {
+        // o Chrome sempre mostra alguma notificação para cada aviso recebido
+        titulo = '🔔 Controle de Gastos';
+        await self.registration.showNotification(titulo, Object.assign({ body: 'Você tem um aviso novo. Toque para abrir.', tag: 'aviso', data: { abrir: '' } }, base));
+      } else {
+        for (const a of avisos.slice(-5)) {
+          titulo = a.titulo || '🔔 Controle de Gastos';
+          await self.registration.showNotification(titulo, Object.assign({ body: a.texto || '', tag: (a.tipo || 'aviso') + ':' + (a.em || ''), data: { abrir: a.abrir || '' } }, base));
+        }
+      }
+      await contarParaPagina({ tipo: 'aviso-mostrado', ok: true, titulo, em: Date.now() }, 'ultimaNotificacao');
+    } catch (x) {
+      await contarParaPagina({ tipo: 'aviso-mostrado', ok: false, erro: String((x && x.message) || x).slice(0, 120), em: Date.now() }, 'ultimaNotificacao');
     }
   })());
 });
