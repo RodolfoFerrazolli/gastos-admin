@@ -8,7 +8,7 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '7';
+const VERSAO_ADMIN = '8';
 
 (() => {
   'use strict';
@@ -1276,7 +1276,7 @@ const VERSAO_ADMIN = '7';
     html += visiveis.length ? '<div style="margin-top:12px">' + visiveis.map(v => {
       const comps = (D.compartilhamentos || []).filter(c => c.veiculoId === v.id);
       const n = regs.filter(r => r.veiculoId === v.id && doTipo(r)).length;
-      return `<div class="cartao" data-veiculo="${esc(v.id)}"><div class="corpo"><div class="desc">🚗 ${esc(v.modelo)} · ${esc(v.placa)}</div>` +
+      return `<div class="cartao" data-veiculo="${esc(v.id)}"><div class="corpo"><div class="desc">${iconeVeic(v)} ${esc(v.modelo)} · ${esc(v.placa)}</div>` +
         `<div class="meta">${esc([v.cor || 'sem cor', [v.montadora, v.ano].filter(Boolean).join(' '), v.participante].filter(Boolean).join(' · '))}` +
         `${comps.length ? '<br>👥 com ' + esc(comps.map(c => c.nome).join(', ')) : ''}<br>${plural(n, '1 gasto', '# gastos')}</div></div>` +
         `<div class="direita"><span class="valor">${brl(totalDe(v))}</span></div></div>`;
@@ -1342,6 +1342,7 @@ const VERSAO_ADMIN = '7';
     const fotos = (D.arquivos[v.id] || []).filter(a => a.tipo === 'foto');
     const lin = (r, val) => `<div class="lin"><span>${r}</span><span>${val || '<span class="dica-txt">—</span>'}</span></div>`;
     const j = abrirJanela('<h3>ℹ️ Informações do veículo</h3><div class="det info-veic">' +
+      lin('Tipo', v.tipo === 'moto' ? '🏍️ Moto' : '🚗 Carro') + // v8
       lin('Montadora', esc(v.montadora)) + lin('Modelo', esc(v.modelo)) + lin('Ano', v.ano ? esc(String(v.ano)) : '') + lin('Placa', esc(v.placa)) +
       lin('Cor', esc(v.cor)) + lin('Tanque', Number(v.tanque) > 0 ? String(v.tanque).replace('.', ',') + ' litros' : '') + // v5
       lin('Pneus (troca antiga)', v.pneusInicio ? Object.keys(v.pneusInicio).map(k => `${NOMES_PNEU[k] || k}: ${v.pneusInicio[k].data ? v.pneusInicio[k].data.split('-').reverse().join('/') : ''}${v.pneusInicio[k].km != null ? ' · ' + km(v.pneusInicio[k].km) : ''}`).map(esc).join('<br>') : '') +
@@ -1441,6 +1442,8 @@ const VERSAO_ADMIN = '7';
     const fotos = (D.arquivos[v.id] || []).filter(a => a.tipo === 'foto');
     $('veiculo-editar-corpo').innerHTML = '<div class="conteudo-adm"><div class="aviso-silencio">🔕 ' + esc(primeiroNome(v.participante) || 'A pessoa') +
       ' recebe a mudança sozinha na próxima vez que o app sincronizar. Ela não é avisada.</div>' +
+      `<label for="ve-tipo">Tipo</label><select id="ve-tipo"><option value="carro"${v.tipo === 'moto' ? '' : ' selected'}>🚗 Carro</option>` +
+      `<option value="moto"${v.tipo === 'moto' ? ' selected' : ''}>🏍️ Moto</option></select>` + // v8
       `<div class="grade2"><div><label for="ve-montadora">Montadora</label><input id="ve-montadora" value="${esc(v.montadora)}"></div><div><label for="ve-modelo">Modelo</label><input id="ve-modelo" value="${esc(v.modelo)}"></div></div>` +
       `<div class="grade2"><div><label for="ve-ano">Ano</label><input id="ve-ano" inputmode="numeric" value="${esc(v.ano || '')}"></div><div><label for="ve-placa">Placa</label><input id="ve-placa" value="${esc(v.placa)}"></div></div>` +
       `<div class="grade2"><div><label for="ve-cor">Cor</label><input id="ve-cor" value="${esc(v.cor || '')}"></div>` +
@@ -1448,7 +1451,7 @@ const VERSAO_ADMIN = '7';
       `<label for="ve-obs">Observação <small>(até 1000 letras)</small></label><textarea id="ve-obs" maxlength="1000" rows="3">${esc(v.observacao || '')}</textarea>` +
       '<div class="secao-ed">🛞 Pneus: troca antiga</div><p class="dica-txt" style="margin:0 0 8px">A troca de antes de usar o app (a mesma de Relatório › Pneus › Informar uma troca antiga). ' +
       'Deixe em branco o pneu que não tem.</p>' +
-      '<div class="pn-ed"><div class="pn-lin cab"><span></span><span>Data</span><span>Km</span></div>' + ['de', 'dd', 'te', 'td', 'estepe'].map(pn).join('') + '</div>' +
+      '<div class="pn-ed" id="ve-pneus"><div class="pn-lin cab"><span></span><span>Data</span><span>Km</span></div>' + POS_PNEU(v.tipo).map(pn).join('') + '</div>' +
       `<label for="ve-marca">Marca e medida <small>(da troca antiga)</small></label><input id="ve-marca" placeholder="Ex.: Goodyear Kelly Edge 165/70 R13" value="${esc(marcas[0] || '')}">` +
       '<div class="secao-ed">📷 Fotos do veículo <small>(mudam na hora)</small></div><div class="fotos-ed">' +
       fotos.map(a => `<div class="ft"><button class="anexo" type="button" data-arq="${esc(a.driveId)}" data-tipo="foto">📷<small>ver</small></button>` +
@@ -1457,6 +1460,14 @@ const VERSAO_ADMIN = '7';
       '<p class="erro" id="ve-erro"></p>' +
       '<div class="acoes" style="margin:18px 0"><button class="botao" type="button" data-voltar-form>Cancelar</button><button class="botao primario" type="button" id="ve-salvar">Salvar</button></div></div>';
     vigiarSalvar($('veiculo-editar-corpo'), $('ve-salvar')); // v7
+    // v8: carro ou moto: os pneus da troca antiga mudam (moto: 2, sem estepe)
+    $('ve-tipo').addEventListener('change', () => {
+      const caixa = $('ve-pneus');
+      const guardados = {};
+      caixa.querySelectorAll('[data-pn-data]').forEach((i) => { guardados[i.dataset.pnData] = { d: i.value, k: caixa.querySelector(`[data-pn-km="${i.dataset.pnData}"]`).value }; });
+      caixa.innerHTML = '<div class="pn-lin cab"><span></span><span>Data</span><span>Km</span></div>' + POS_PNEU($('ve-tipo').value).map(pn).join('');
+      caixa.querySelectorAll('[data-pn-data]').forEach((i) => { const g = guardados[i.dataset.pnData]; if (g) { i.value = g.d; caixa.querySelector(`[data-pn-km="${i.dataset.pnData}"]`).value = g.k; } });
+    });
     return true;
   };
   /** v6: lê a foto, diminui (lado maior 1600 px) e manda para o veículo. */
@@ -1507,7 +1518,7 @@ const VERSAO_ADMIN = '7';
     const mm = /(\d{3}\s*\/\s*\d{2}\s*Z?R\s*\d{2}(?:[.,]\d)?)\s*$/i.exec($('ve-marca').value.trim());
     const medida = mm ? mm[1].replace(/\s+/g, ' ').toUpperCase().replace(/\s*\/\s*/, '/') : '';
     const marca = (mm ? $('ve-marca').value.trim().slice(0, mm.index) : $('ve-marca').value).trim();
-    ['de', 'dd', 'te', 'td', 'estepe'].forEach((k) => {
+    POS_PNEU($('ve-tipo').value).forEach((k) => {
       const tx = $('veiculo-editar-corpo').querySelector(`[data-pn-data="${k}"]`).value.trim();
       const kmTx = $('veiculo-editar-corpo').querySelector(`[data-pn-km="${k}"]`).value.replace(/\D/g, '');
       if (!tx && !kmTx) return;
@@ -1524,7 +1535,7 @@ const VERSAO_ADMIN = '7';
     if (erroPneu) { $('ve-erro').textContent = erroPneu; return; }
     const tq = lerNumero($('ve-tanque').value);
     const d = { montadora: $('ve-montadora').value, modelo: $('ve-modelo').value, ano: Number($('ve-ano').value) || '', placa: $('ve-placa').value, cor: $('ve-cor').value,
-      observacao: $('ve-obs').value, tanque: tq == null ? '' : tq, pneusInicio: Object.keys(pneus).length ? pneus : null };
+      observacao: $('ve-obs').value, tanque: tq == null ? '' : tq, pneusInicio: Object.keys(pneus).length ? pneus : null, tipo: $('ve-tipo').value }; // v8: tipo
     e.target.disabled = true;
     const ok = await tentar(chamar('admSalvarVeiculo', DADOS.id, d), 'Veículo salvo.');
     e.target.disabled = false;
@@ -1550,7 +1561,9 @@ const VERSAO_ADMIN = '7';
 
   // ---------------- Gasto do veículo (ver) ----------------
   // v5: pneus trocados e o abastecimento que não cabe no tanque
-  const NOMES_PNEU = { de: 'Dianteiro esquerdo', dd: 'Dianteiro direito', te: 'Traseiro esquerdo', td: 'Traseiro direito', estepe: 'Estepe' };
+  const NOMES_PNEU = { de: 'Dianteiro esquerdo', dd: 'Dianteiro direito', te: 'Traseiro esquerdo', td: 'Traseiro direito', estepe: 'Estepe', fr: 'Dianteiro', tr: 'Traseiro' }; // v8: fr/tr = moto
+  const POS_PNEU = (tipo) => (tipo === 'moto' ? ['fr', 'tr'] : ['de', 'dd', 'te', 'td', 'estepe']);
+  const iconeVeic = (v) => (v && v.tipo === 'moto' ? '🏍️' : '🚗');
   function textoPneus(p) {
     const pos = (p && p.pos) || [];
     if (!pos.length) return '';
