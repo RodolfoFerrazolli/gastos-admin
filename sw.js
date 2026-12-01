@@ -4,7 +4,7 @@
 //  Ao publicar uma versão nova, aumente o número abaixo.
 //  Só mexe nos caches que começam com "admin-" (os do app das pessoas ficam).
 // =====================================================================
-const VERSAO = 'admin-v8';
+const VERSAO = 'admin-v9';
 // v5: o pedido do 🐞 vai mesmo com o app fechado (quando a internet voltar) e os avisos no celular
 try { importScripts('./config.js', './admin-fundo.js'); } catch (e) { /* sem o segundo plano */ }
 const ARQUIVOS = [

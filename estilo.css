@@ -867,6 +867,7 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 .pn-lin:first-child, .pn-lin.cab + .pn-lin { border-top: 0; }
 .pn-lin.cab { padding: 8px 0 0; font-size: 12px; font-weight: 800; color: var(--cinza); text-transform: uppercase; letter-spacing: .03em; }
 .pn-lin b { font-size: 14.5px; }
+.pn-lin .pn-mm { grid-column: 1 / -1; } /* v9: marca, modelo e medida de cada pneu */
 .pn-lin input { margin: 0 !important; min-height: 40px; padding: 6px 8px !important; font-size: 14px !important; }
 .fotos-ed { display: flex; gap: 12px; flex-wrap: wrap; padding-top: 6px; }
 .fotos-ed .ft { position: relative; }

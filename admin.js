@@ -8,7 +8,7 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '8';
+const VERSAO_ADMIN = '9';
 
 (() => {
   'use strict';
@@ -1436,9 +1436,11 @@ const VERSAO_ADMIN = '8';
     // v6: tudo do cadastro (tanque, pneus da troca antiga e fotos também)
     const ini = v.pneusInicio || {};
     const dataBr = (iso) => { const p = String(iso || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : ''; };
-    const marcas = unicos(Object.values(ini).map(x => [x.marca, x.medida].filter(Boolean).join(' ')).filter(Boolean));
+    // v9: cada pneu com a sua marca e medida (como no app v16)
+    const mmDe = (k) => (ini[k] ? [ini[k].marca, ini[k].medida].filter(Boolean).join(' ') : '');
     const pn = (k) => `<div class="pn-lin"><b>${NOMES_PNEU[k]}</b><input type="text" inputmode="numeric" placeholder="dd/mm/aaaa" data-pn-data="${k}" value="${esc(dataBr(ini[k] && ini[k].data))}">` +
-      `<input inputmode="numeric" placeholder="km" data-pn-km="${k}" value="${ini[k] && ini[k].km != null ? Number(ini[k].km).toLocaleString('pt-BR') : ''}"></div>`;
+      `<input inputmode="numeric" placeholder="km" data-pn-km="${k}" value="${ini[k] && ini[k].km != null ? Number(ini[k].km).toLocaleString('pt-BR') : ''}">` +
+      `<input class="pn-mm" placeholder="Marca, modelo e medida" data-pn-mm="${k}" value="${esc(mmDe(k))}"></div>`;
     const fotos = (D.arquivos[v.id] || []).filter(a => a.tipo === 'foto');
     $('veiculo-editar-corpo').innerHTML = '<div class="conteudo-adm"><div class="aviso-silencio">🔕 ' + esc(primeiroNome(v.participante) || 'A pessoa') +
       ' recebe a mudança sozinha na próxima vez que o app sincronizar. Ela não é avisada.</div>' +
@@ -1452,7 +1454,6 @@ const VERSAO_ADMIN = '8';
       '<div class="secao-ed">🛞 Pneus: troca antiga</div><p class="dica-txt" style="margin:0 0 8px">A troca de antes de usar o app (a mesma de Relatório › Pneus › Informar uma troca antiga). ' +
       'Deixe em branco o pneu que não tem.</p>' +
       '<div class="pn-ed" id="ve-pneus"><div class="pn-lin cab"><span></span><span>Data</span><span>Km</span></div>' + POS_PNEU(v.tipo).map(pn).join('') + '</div>' +
-      `<label for="ve-marca">Marca e medida <small>(da troca antiga)</small></label><input id="ve-marca" placeholder="Ex.: Goodyear Kelly Edge 165/70 R13" value="${esc(marcas[0] || '')}">` +
       '<div class="secao-ed">📷 Fotos do veículo <small>(mudam na hora)</small></div><div class="fotos-ed">' +
       fotos.map(a => `<div class="ft"><button class="anexo" type="button" data-arq="${esc(a.driveId)}" data-tipo="foto">📷<small>ver</small></button>` +
         `<button class="x" type="button" data-tirar-foto="${esc(a.id)}" aria-label="Tirar a foto">✕</button></div>`).join('') +
@@ -1464,9 +1465,9 @@ const VERSAO_ADMIN = '8';
     $('ve-tipo').addEventListener('change', () => {
       const caixa = $('ve-pneus');
       const guardados = {};
-      caixa.querySelectorAll('[data-pn-data]').forEach((i) => { guardados[i.dataset.pnData] = { d: i.value, k: caixa.querySelector(`[data-pn-km="${i.dataset.pnData}"]`).value }; });
+      caixa.querySelectorAll('[data-pn-data]').forEach((i) => { guardados[i.dataset.pnData] = { d: i.value, k: caixa.querySelector(`[data-pn-km="${i.dataset.pnData}"]`).value, m: caixa.querySelector(`[data-pn-mm="${i.dataset.pnData}"]`).value }; });
       caixa.innerHTML = '<div class="pn-lin cab"><span></span><span>Data</span><span>Km</span></div>' + POS_PNEU($('ve-tipo').value).map(pn).join('');
-      caixa.querySelectorAll('[data-pn-data]').forEach((i) => { const g = guardados[i.dataset.pnData]; if (g) { i.value = g.d; caixa.querySelector(`[data-pn-km="${i.dataset.pnData}"]`).value = g.k; } });
+      caixa.querySelectorAll('[data-pn-data]').forEach((i) => { const g = guardados[i.dataset.pnData]; if (g) { i.value = g.d; caixa.querySelector(`[data-pn-km="${i.dataset.pnData}"]`).value = g.k; caixa.querySelector(`[data-pn-mm="${i.dataset.pnData}"]`).value = g.m; } });
     });
     return true;
   };
@@ -1514,10 +1515,6 @@ const VERSAO_ADMIN = '8';
     // pneus da troca antiga: dd/mm/aaaa e km
     const pneus = {};
     let erroPneu = '';
-    // "Goodyear Kelly Edge 165/70 R13": a medida (165/70 R13) vai separada, como no app
-    const mm = /(\d{3}\s*\/\s*\d{2}\s*Z?R\s*\d{2}(?:[.,]\d)?)\s*$/i.exec($('ve-marca').value.trim());
-    const medida = mm ? mm[1].replace(/\s+/g, ' ').toUpperCase().replace(/\s*\/\s*/, '/') : '';
-    const marca = (mm ? $('ve-marca').value.trim().slice(0, mm.index) : $('ve-marca').value).trim();
     POS_PNEU($('ve-tipo').value).forEach((k) => {
       const tx = $('veiculo-editar-corpo').querySelector(`[data-pn-data="${k}"]`).value.trim();
       const kmTx = $('veiculo-editar-corpo').querySelector(`[data-pn-km="${k}"]`).value.replace(/\D/g, '');
@@ -1529,6 +1526,8 @@ const VERSAO_ADMIN = '8';
         data = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
       }
       pneus[k] = { data, km: kmTx ? Number(kmTx) : null };
+      // v9: a marca e a medida de cada pneu (a medida vai separada, como no app)
+      const { marca, medida } = Pneus._separarMarcaMedida($('veiculo-editar-corpo').querySelector(`[data-pn-mm="${k}"]`).value);
       if (marca) pneus[k].marca = marca;
       if (medida) pneus[k].medida = medida;
     });
@@ -1567,6 +1566,7 @@ const VERSAO_ADMIN = '8';
   function textoPneus(p) {
     const pos = (p && p.pos) || [];
     if (!pos.length) return '';
+    if (p.por) return pos.map(x => (NOMES_PNEU[x] || x) + (p.por[x] ? ` (${p.por[x]})` : '')).join(', '); // v9: cada pneu com o seu
     const extra = [p.marca, p.medida].filter(Boolean).join(' ');
     return pos.map(x => NOMES_PNEU[x] || x).join(', ') + (extra ? ` (${extra})` : '');
   }
