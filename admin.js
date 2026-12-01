@@ -8,7 +8,7 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '9';
+const VERSAO_ADMIN = '10';
 
 (() => {
   'use strict';
@@ -66,6 +66,7 @@ const VERSAO_ADMIN = '9';
     let s = String(t).trim().replace(/[R$\s]/g, '');
     if (!s) return null;
     if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // v10: "1.500" é mil e quinhentos, não 1,50
     const n = Number(s);
     return isFinite(n) ? Math.round(n * 100) / 100 : null;
   }
@@ -146,14 +147,25 @@ const VERSAO_ADMIN = '9';
     const relogio = setTimeout(() => ctl.abort(), tempoMs);
     if (!fundo) carregando(true);
     let r;
+    let texto;
     try {
       const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), signal: ctl.signal, redirect: 'follow' });
-      r = await resp.json();
+      texto = await resp.text();
     } catch (e) {
-      throw new Error(navigator.onLine === false ? 'Sem internet no momento.' : 'Sem conexão com o servidor. Confira a internet e tente de novo.');
+      throw new Error(navigator.onLine === false ? 'Sem internet no momento.'
+        : e && e.name === 'AbortError' ? 'O servidor demorou demais para responder. Tente de novo.' : 'Sem conexão com o servidor. Confira a internet e tente de novo.');
     } finally {
       clearTimeout(relogio);
       if (!fundo) carregando(false);
+    }
+    try {
+      r = JSON.parse(texto);
+    } catch (e) {
+      // v10: a página de entrar do Google = implantação sem acesso para "Qualquer pessoa"; outra página = o Google está ocupado
+      if (/accounts\.google\.com|ServiceLogin|ServiceSignin/i.test(String(texto || ''))) {
+        throw new Error('O servidor não respondeu corretamente. Confira o endereço em config.js e se a implantação está com acesso para "Qualquer pessoa".');
+      }
+      throw new Error('O servidor do Google está ocupado agora. Tente de novo daqui a pouco.');
     }
     if (r && r.erro) {
       if (r.erro === 'sessao_invalida' && acao !== 'entrar') {
@@ -373,6 +385,7 @@ const VERSAO_ADMIN = '9';
     document.querySelectorAll('#nav [data-ir]').forEach(b => b.classList.toggle('ativa', b.dataset.ir === tela));
     if (!desenhar()) return;
     const y = rolagem[tela + '|' + JSON.stringify(DADOS)];
+    if (manterRolagem && y && tela === 'lanc') lancAte(y); // v10: a lista vai aparecendo aos poucos
     window.scrollTo(0, manterRolagem && y ? y : 0);
   }
   function ir(tela, dados = {}) {
@@ -394,6 +407,14 @@ const VERSAO_ADMIN = '9';
     }
   }
   function voltar() { history.back(); }
+  // v10: no computador, Esc = "voltar" do celular: fecha a foto, o menu ou a janela; sem nada aberto, volta uma tela
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || TELA === 'entrar') return;
+    const alvo = e.target;
+    if (alvo && alvo.matches && alvo.matches('input[type="search"]') && alvo.value) return; // na busca, o Esc apaga o que foi digitado
+    const st = history.state || {};
+    if (st.janela || st.visor || profundidade > 0) { e.preventDefault(); voltar(); }
+  });
   window.addEventListener('popstate', (e) => {
     if (ignorarPop) { ignorarPop--; if (!ignorarPop && depoisDoPop.length) { const l = depoisDoPop; depoisDoPop = []; l.forEach(f => f()); } return; }
     if (visorAberto()) { fecharVisor(false); return; } // v3: a foto pode estar por cima de uma janela (ℹ️ do veículo)
@@ -441,6 +462,7 @@ const VERSAO_ADMIN = '9';
     if (TELA === 'entrar') return;
     const y = window.scrollY;
     desenhar();
+    if (TELA === 'lanc') lancAte(y); // v10
     window.scrollTo(0, y);
   }
 
@@ -448,6 +470,7 @@ const VERSAO_ADMIN = '9';
   //  v6: segurar o dedo num item (meio segundo) abre um menu colado nele
   // ------------------------------------------------------------------
   let segurouEm = 0;
+  let pontoMenu = null; // v10: onde estava a setinha do mouse (o menu abre ali, no computador)
   function aoSegurar(el, seletor, fn) {
     let relogio = null; let x0 = 0; let y0 = 0;
     const parar = () => { if (relogio) clearTimeout(relogio); relogio = null; };
@@ -461,17 +484,25 @@ const VERSAO_ADMIN = '9';
         relogio = null;
         segurouEm = Date.now();
         try { if (navigator.vibrate) navigator.vibrate(25); } catch (er) { /* sem vibração */ }
+        pontoMenu = { x: x0 };
         fn(c);
+        pontoMenu = null;
       }, 500);
     });
     el.addEventListener('pointermove', (e) => { if (relogio && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) parar(); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => el.addEventListener(n, parar));
     window.addEventListener('scroll', parar, { passive: true });
-    el.addEventListener('contextmenu', (e) => { if (e.target.closest(seletor)) e.preventDefault(); });
+    el.addEventListener('contextmenu', (e) => {
+      const c = e.target.closest(seletor);
+      if (!c || !el.contains(c)) return;
+      e.preventDefault();
+      // v10: no computador, o botão direito abre o menu (logo abaixo do item, na setinha do mouse)
+      if (ehPC() && e.button === 2) { parar(); segurouEm = Date.now(); pontoMenu = { x: e.clientX }; fn(c); pontoMenu = null; }
+    });
     el.addEventListener('click', (e) => { if (Date.now() - segurouEm < 800) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
-  /** opcoes: [{ ic, texto, sub, perigo, acao }] */
-  function menuSegurar(cartao, opcoes) {
+  /** opcoes: [{ ic, texto, sub, perigo, acao }]. v10: no = { x } (setinha do mouse, no computador) */
+  function menuSegurar(cartao, opcoes, no) {
     fecharJanela(true);
     const raiz = $('janela');
     raiz.innerHTML = '<div class="fundo-adm seg-fundo"><div class="seg-menu" role="menu">' +
@@ -484,9 +515,21 @@ const VERSAO_ADMIN = '9';
     janelaAberta = { aoFechar: limpar };
     history.pushState({ janela: true, tela: TELA, dados: DADOS, d: profundidade }, '');
     fundo.addEventListener('click', (e) => { if (e.target === fundo) fecharJanela(); });
+    // v10: com o "Tamanho de tudo", as medidas da tela vêm aumentadas e as do menu são aumentadas de novo: divide pelo zoom
+    const z = zoomAtual();
     const r = cartao.getBoundingClientRect();
-    const baixo = r.bottom + 10 + m.offsetHeight < window.innerHeight - 80;
-    m.style.top = Math.max(10, baixo ? r.bottom + 10 : r.top - 10 - m.offsetHeight) + 'px';
+    const altura = m.offsetHeight * z;
+    const altJanela = window.innerHeight;
+    const baixo = r.bottom + 10 + altura < altJanela - (ehPC() ? 10 : 80);
+    m.style.top = Math.max(10, (baixo ? r.bottom + 8 : r.top - 8 - altura)) / z + 'px';
+    if (ehPC()) {
+      // no computador, o menu fica perto do item: embaixo (ou em cima), começando na setinha do mouse
+      const largura = m.offsetWidth * z;
+      const p = no || pontoMenu;
+      const x = p && p.x != null ? p.x - 24 : r.left + 16;
+      m.style.right = 'auto';
+      m.style.left = Math.max(10, Math.min(x, window.innerWidth - largura - 10)) / z + 'px';
+    }
     m.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-i]');
       if (!b) return;
@@ -665,16 +708,6 @@ const VERSAO_ADMIN = '9';
       `<div class="meta"><span class="quem">${esc(primeiroNome(l.participante))}</span>${esc(meta)} ${icones}</div></div>` +
       `<div class="direita"><span class="valor">${l.valorTotal != null ? brl(l.valorTotal) : '—'}</span>${selos.join('')}</div></div>`;
   }
-  function listaPorDia(itens, cartaoFn) {
-    let html = '';
-    let dia = '';
-    itens.forEach(x => {
-      const k = chaveDia(x.dataHora || 0);
-      if (k !== dia) { dia = k; html += `<div class="dia">${esc(rotuloDia(x.dataHora || 0))}</div>`; }
-      html += cartaoFn(x);
-    });
-    return html;
-  }
 
   // ---------------- Início ----------------
   RENDER.inicio = () => {
@@ -778,9 +811,63 @@ const VERSAO_ADMIN = '9';
     html += `<div class="chips"><button type="button" class="chip${nFiltros ? ' on' : ''}" data-filtros>⚙️ Filtros${nFiltros ? ' (' + nFiltros + ')' : ''}</button>` +
       Object.keys(ROT_FILTRO).filter(k => F[k]).map(k => `<button type="button" class="chip on" data-tirar-filtro="${k}">${esc(ROT_FILTRO[k](F[k]))} ✕</button>`).join('') +
       (nFiltros ? '' : '<button type="button" class="chip" data-filtro-rapido="revisar">Para revisar</button><button type="button" class="chip" data-filtro-rapido="hoje">Hoje</button><button type="button" class="chip" data-filtro-rapido="excluido">Excluídos</button>') + '</div>';
+    html += `<div id="lanc-lista">${corpoLanc(resumo, lista, total)}</div>`;
+    const corpo = $('lanc-corpo');
+    const foco = document.activeElement && document.activeElement.id === 'lanc-busca' ? document.activeElement.selectionStart : null;
+    corpo.innerHTML = html;
+    if (foco != null) { const b = $('lanc-busca'); b.focus(); try { b.setSelectionRange(foco, foco); } catch (e) { /* */ } }
+    observarFimLanc();
+  };
+  // ---- v10: a lista vai aparecendo aos poucos (as primeiras 80; o resto ao rolar) e a busca só redesenha a lista ----
+  const LOTE_LANC = 80;
+  const LL = { lista: [], pos: 0, dia: '', obs: null };
+  function loteLanc() {
+    let h = '';
+    const fim = Math.min(LL.lista.length, LL.pos + LOTE_LANC);
+    for (; LL.pos < fim; LL.pos++) {
+      const x = LL.lista[LL.pos];
+      const k = chaveDia(x.dataHora || 0);
+      if (k !== LL.dia) { LL.dia = k; h += `<div class="dia">${esc(rotuloDia(x.dataHora || 0))}</div>`; }
+      h += cartaoLanc(x);
+    }
+    return h;
+  }
+  function maisLanc() {
+    const fimEl = $('lanc-fim');
+    if (!fimEl) return false;
+    if (LL.pos < LL.lista.length) fimEl.insertAdjacentHTML('beforebegin', loteLanc());
+    if (LL.pos >= LL.lista.length) { fimEl.remove(); if (LL.obs) { LL.obs.disconnect(); LL.obs = null; } return false; }
+    return true;
+  }
+  function observarFimLanc() {
+    if (LL.obs) { LL.obs.disconnect(); LL.obs = null; }
+    const fimEl = $('lanc-fim');
+    if (!fimEl) return;
+    if (!('IntersectionObserver' in window)) { while (maisLanc()) { /* tudo de uma vez */ } return; }
+    LL.obs = new IntersectionObserver((ents) => { if (ents.some(x => x.isIntersecting)) maisLanc(); }, { rootMargin: '1200px 0px' });
+    LL.obs.observe(fimEl);
+  }
+  /** Ao voltar para a lista: desenha os lotes até a posição em que a pessoa estava. */
+  function lancAte(y) {
+    let n = 0;
+    while (TELA === 'lanc' && $('lanc-fim') && document.documentElement.scrollHeight < y + window.innerHeight + 400 && n++ < 200) maisLanc();
+  }
+  function redesenharListaLanc() {
+    const el = $('lanc-lista');
+    if (TELA !== 'lanc' || !el) return;
+    const resumo = LANC_ABA === 'resumo';
+    const lista = filtrados(resumo);
+    const total = lista.filter(l => !l.excluido).reduce((s, l) => s + (Number(l.valorTotal) || 0), 0);
+    el.innerHTML = corpoLanc(resumo, lista, total);
+    observarFimLanc();
+  }
+  function corpoLanc(resumo, lista, total) {
+    let html = '';
     if (!resumo) {
       html += `<div class="resumo-f"><b>${lista.length}</b> ${plural(lista.length, 'lançamento', 'lançamentos')} · <b>${brl(total)}</b></div>`;
-      html += lista.length ? listaPorDia(lista, cartaoLanc) : '<div class="vazio-adm">Nenhum lançamento com esses filtros.</div>';
+      if (!lista.length) return html + '<div class="vazio-adm">Nenhum lançamento com esses filtros.</div>';
+      Object.assign(LL, { lista, pos: 0, dia: '' });
+      return html + loteLanc() + (LL.pos < LL.lista.length ? '<div id="lanc-fim" class="lanc-fim"></div>' : '');
     } else {
       const incompletos = lista.filter(l => l.status !== 'confirmado').length;
       html += `<div class="numeros"><div><small>Total do período</small><b>${brl(total)}</b></div><div><small>Lançamentos</small><b>${lista.length}</b></div></div>`;
@@ -805,12 +892,16 @@ const VERSAO_ADMIN = '9';
           : '<p class="dica-txt">Sem dados.</p>') + '</div>';
       html += '<p class="dica-txt" style="margin:8px 16px 20px">Os excluídos ficam de fora. Os gastos dos veículos entram para quem lançou: o abastecimento em Combustível e o resto em Veículo.</p>';
     }
-    const corpo = $('lanc-corpo');
-    const foco = document.activeElement && document.activeElement.id === 'lanc-busca' ? document.activeElement.selectionStart : null;
-    corpo.innerHTML = html;
-    if (foco != null) { const b = $('lanc-busca'); b.focus(); try { b.setSelectionRange(foco, foco); } catch (e) { /* */ } }
-  };
-  $('lanc-corpo').addEventListener('input', (e) => { if (e.target.id === 'lanc-busca') { F.busca = e.target.value; RENDER.lanc(); } });
+    return html;
+  }
+  // v10: a busca espera a pessoa parar de digitar (¼ de segundo) e só redesenha a lista (a caixa de busca fica como está)
+  let relogioBusca = null;
+  $('lanc-corpo').addEventListener('input', (e) => {
+    if (e.target.id !== 'lanc-busca') return;
+    F.busca = e.target.value;
+    clearTimeout(relogioBusca);
+    relogioBusca = setTimeout(redesenharListaLanc, 250);
+  });
   $('lanc-corpo').addEventListener('click', (e) => {
     const t = e.target;
     const aba = t.closest('[data-lanc-aba]');
@@ -1062,7 +1153,48 @@ const VERSAO_ADMIN = '9';
       `Digite no app, na tela "Esqueci minha senha". O código vale até ${v.toLocaleDateString('pt-BR')} às ${hora(v.getTime())}.`;
   }
   function linkConvite() { const c = D.convite || {}; return c.urlApp && c.codigo ? c.urlApp + '?codigo=' + encodeURIComponent(c.codigo) : ''; }
-  function msgConvite() { return 'Oi! Este é o link do app de gastos da viagem: ' + linkConvite() + '\n\nAbra no Google Chrome, crie sua conta (nome, senha e WhatsApp) e toque em "Instalar".'; }
+  // v10: a mensagem explica como instalar no Android e no iPhone
+  function msgConvite() {
+    return 'Oi! Este é o link do app Controle de Gastos:\n' + linkConvite() + '\n\nComo instalar:\n' +
+      '• Android: abra o link no Google Chrome e toque em "Instalar o app".\n' +
+      '• iPhone: abra o link no Safari e siga o passo a passo que aparece.\n\n' +
+      'Depois, abra pelo ícone Gastos na tela do celular e crie sua conta.';
+  }
+  // v10: QR Code do convite (para quem está perto: a pessoa aponta a câmera do celular). Biblioteca qrcode-generator (MIT).
+  let qrCarregando = null;
+  function carregarQr() {
+    if (window.qrcode) return Promise.resolve();
+    if (!qrCarregando) {
+      qrCarregando = new Promise((ok, falhou) => {
+        const sc = document.createElement('script');
+        sc.src = 'vendor/qrcode.js';
+        sc.onload = () => ok();
+        sc.onerror = () => { qrCarregando = null; falhou(new Error('não carregou')); };
+        document.head.appendChild(sc);
+      });
+    }
+    return qrCarregando;
+  }
+  async function mostrarQrConvite() {
+    const link = linkConvite();
+    if (!link) return;
+    let svg = '';
+    try {
+      await carregarQr();
+      window.qrcode.stringToBytes = window.qrcode.stringToBytesFuncs['UTF-8'] || window.qrcode.stringToBytes;
+      const qr = window.qrcode(0, 'M');
+      qr.addData(link);
+      qr.make();
+      svg = qr.createSvgTag({ cellSize: 8, margin: 16, scalable: true, alt: 'QR Code do convite' }).replace('fill="black"', 'fill="#1d3a5c"');
+    } catch (e) {
+      aviso('Não foi possível montar o QR Code agora. Use o Copiar link.', 4000);
+      return;
+    }
+    const j = abrirJanela('<div class="qr-caixa"><h3>🔳 QR Code do convite</h3><p class="dica-txt">Peça para a pessoa apontar a <b>câmera do celular</b> para este código e tocar no link que aparecer.</p>' +
+      `<div class="qr-img">${svg}</div><p class="dica-txt">O código do grupo já vai junto.</p>` +
+      '<div class="botoes-j"><button class="botao primario" type="button" data-qr-fechar>Fechar</button></div></div>');
+    j.querySelector('[data-qr-fechar]').onclick = () => fecharJanela();
+  }
   /**
    * v6: quantos lançamentos a pessoa fez: os gastos + os do veículo (abastecimento, manutenção e despesas; a galeria não conta).
    * Cada manutenção conta 1, com quantos itens tiver.
@@ -1115,7 +1247,8 @@ const VERSAO_ADMIN = '9';
     const link = linkConvite();
     html += '<div class="caixa"><h4>🔗 Link de convite</h4>' + (link
       ? `<p class="dica-txt">A pessoa só cria a conta, sem digitar o código.</p><div class="acoes" style="margin:6px 0 0"><button class="botao pequeno" type="button" data-copiar-convite>Copiar link</button>` +
-        `<a class="botao pequeno zap" target="_blank" rel="noopener" href="${esc('https://wa.me/?text=' + encodeURIComponent(msgConvite()))}">Enviar pelo WhatsApp</a></div>`
+        `<a class="botao pequeno zap" target="_blank" rel="noopener" href="${esc('https://wa.me/?text=' + encodeURIComponent(msgConvite()))}">Enviar pelo WhatsApp</a>` +
+        '<button class="botao pequeno" type="button" data-qr-convite>🔳 Mostrar QR Code</button></div>'
       : '<p class="dica-txt">O endereço do app ainda não é conhecido.</p>') +
       '<button class="mini-btn" type="button" data-ir-convite>Endereço do app ›</button></div>';
     const antigos = D.aparelhosSemConta || [];
@@ -1136,6 +1269,7 @@ const VERSAO_ADMIN = '9';
     const p = t.closest('[data-pessoa]');
     if (p) { ir('pessoa', { id: p.dataset.pessoa }); return; }
     if (t.closest('[data-copiar-convite]')) { copiar(linkConvite()); return; }
+    if (t.closest('[data-qr-convite]')) { mostrarQrConvite(); return; } // v10
     if (t.closest('[data-ir-convite]')) { ir('convite'); return; }
     const cp = t.closest('[data-cancelar-pedido]');
     if (cp) {
@@ -1686,6 +1820,8 @@ const VERSAO_ADMIN = '9';
       '<button type="button" data-ir="listas"><span class="ic">🏷️</span>Listas<span class="x">categorias e pagamentos</span></button>' +
       '<button type="button" data-ir="convite"><span class="ic">🔗</span>Link de convite e endereço do app<span class="x">›</span></button>' +
       '<button type="button" data-ir="aparelhos"><span class="ic">📱</span>Aparelhos conectados<span class="x">deste app</span></button></div>' +
+      // v10: "Tamanho de tudo" (só no computador)
+      (ehPC() ? `<div class="secao">Neste computador</div><div class="menu-lista"><button type="button" data-tamanho><span class="ic">🔍</span>Tamanho de tudo<span class="x">${tamanhoAtual()}%</span></button></div>` : '') +
       '<div class="secao">Google</div><div class="menu-lista">' +
       `<a target="_blank" rel="noopener" href="${esc(INFO.urlPlanilha || '#')}"><span class="ic">📊</span>Abrir a planilha<span class="x">↗</span></a>` +
       `<a target="_blank" rel="noopener" href="${esc(INFO.urlPasta || '#')}"><span class="ic">📁</span>Abrir a pasta no Drive<span class="x">↗</span></a></div>` +
@@ -1702,6 +1838,7 @@ const VERSAO_ADMIN = '9';
   $('mais-corpo').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ir]');
     if (b) { ir(b.dataset.ir); return; }
+    if (e.target.closest('[data-tamanho]')) { janelaTamanho(); return; } // v10
     if (e.target.closest('[data-digital]')) {
       if (Digital.ligada()) {
         if (!(await confirmar('Desligar a digital neste celular? Ao abrir o app, vai pedir a senha do painel.', 'Desligar'))) return;
@@ -1717,6 +1854,72 @@ const VERSAO_ADMIN = '9';
       sairLocal('Você saiu deste aparelho.');
     }
   });
+
+  // ------------------------------------------------------------------
+  //  v10: "Tamanho de tudo" (só no computador): aumenta letras, ícones e botões (monitores grandes, 4K).
+  //  Cada computador guarda o seu. É um zoom (CSS) no app inteiro; o index.html aplica antes de desenhar.
+  // ------------------------------------------------------------------
+  const NIVEIS_TAMANHO = [80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+  function ehPC() { try { return window.matchMedia('(hover: hover) and (pointer: fine)').matches; } catch (e) { return false; } }
+  function tamanhoAtual() {
+    let z = 100;
+    try { z = Number(localStorage.getItem('adm_tamanho')) || 100; } catch (e) { z = 100; }
+    return NIVEIS_TAMANHO.includes(z) ? z : 100;
+  }
+  /** O fator do zoom agora (1 = 100%). No celular, sempre 1. */
+  function zoomAtual() { return ehPC() ? tamanhoAtual() / 100 : 1; }
+  /** Largura de computador: a lateral aparece quando cabe (largura da janela ÷ zoom ≥ 900). */
+  function atualizarLargo() { document.documentElement.classList.toggle('largo', window.innerWidth / zoomAtual() >= 900); }
+  function aplicarTamanho(z) {
+    if (!NIVEIS_TAMANHO.includes(z)) z = 100;
+    const y = window.scrollY / zoomAtual();
+    guardar('adm_tamanho', z === 100 ? null : String(z));
+    document.documentElement.style.zoom = z === 100 ? '' : String(z / 100);
+    atualizarLargo();
+    window.scrollTo(0, y * zoomAtual());
+    const v = document.getElementById('z-valor');
+    if (v) v.textContent = z + '%';
+    document.querySelectorAll('#z-chips [data-z]').forEach(b => b.classList.toggle('on', Number(b.dataset.z) === z));
+    const linha = document.querySelector('#mais-corpo [data-tamanho] .x');
+    if (linha) linha.textContent = z + '%';
+  }
+  function passoTamanho(dir) {
+    const i = NIVEIS_TAMANHO.indexOf(tamanhoAtual());
+    aplicarTamanho(NIVEIS_TAMANHO[Math.max(0, Math.min(NIVEIS_TAMANHO.length - 1, i + dir))]);
+  }
+  function janelaTamanho() {
+    const z = tamanhoAtual();
+    const chips = [100, 125, 150, 175, 200, 250].map(v => `<button type="button" class="chip${v === z ? ' on' : ''}" data-z="${v}">${v}%</button>`).join('');
+    const j = abrirJanela('<h3>🔍 Tamanho de tudo</h3><p class="dica-txt">Aumenta letras, ícones e botões <b>só neste computador</b>. Bom para monitores grandes (4K). ' +
+      'Muda na hora, para você já ver como fica.</p>' +
+      `<div class="zoom-ctl"><button type="button" class="botao" data-zpasso="-1" aria-label="Diminuir">A−</button><div class="zoom-v" id="z-valor">${z}%</div>` +
+      '<button type="button" class="botao" data-zpasso="1" aria-label="Aumentar">A+</button></div>' +
+      `<div class="chips zoom-chips" id="z-chips">${chips}</div>` +
+      '<p class="dica-txt teclas">Atalhos no teclado:<br><b>Ctrl</b> <b>+</b> aumenta · <b>Ctrl</b> <b>−</b> diminui · <b>Ctrl</b> <b>0</b> volta para 100%</p>' +
+      '<div class="botoes-j"><button type="button" class="botao" data-z100>Voltar para 100%</button><button type="button" class="botao primario" data-zpronto>Pronto</button></div>');
+    j.addEventListener('click', (e) => {
+      const p = e.target.closest('[data-zpasso]');
+      if (p) { passoTamanho(Number(p.dataset.zpasso)); return; }
+      const c = e.target.closest('[data-z]');
+      if (c) { aplicarTamanho(Number(c.dataset.z)); return; }
+      if (e.target.closest('[data-z100]')) { aplicarTamanho(100); return; }
+      if (e.target.closest('[data-zpronto]')) fecharJanela();
+    });
+  }
+  // Ctrl + (ou Ctrl =) / Ctrl − / Ctrl 0 mudam o tamanho do app (o Ctrl + rodinha continua com o zoom do próprio Chrome)
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || !ehPC()) return;
+    let dir = null;
+    if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') dir = 1;
+    else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') dir = -1;
+    else if (e.key === '0' || e.code === 'Numpad0') dir = 0;
+    if (dir == null) return;
+    e.preventDefault();
+    if (dir === 0) aplicarTamanho(100); else passoTamanho(dir);
+    aviso('Tamanho: ' + tamanhoAtual() + '%', 1500);
+  });
+  window.addEventListener('resize', atualizarLargo);
+  atualizarLargo();
 
   // ---------------- Excluídos ----------------
   RENDER.lixo = () => {
@@ -2047,7 +2250,9 @@ const VERSAO_ADMIN = '9';
       '<p class="dica-txt">Mande este link para quem vai usar o app. O código do grupo já vai junto: a pessoa só cria a conta (não precisa digitar o código).</p>' +
       (link ? `<label>Link de convite</label><input readonly value="${esc(link)}" id="cv-link"><div class="acoes" style="margin:10px 0 0">` +
         '<button class="botao pequeno" type="button" data-copiar-convite>Copiar link</button>' +
-        `<a class="botao pequeno zap" target="_blank" rel="noopener" href="${esc('https://wa.me/?text=' + encodeURIComponent(msgConvite()))}">Enviar pelo WhatsApp</a></div>`
+        `<a class="botao pequeno zap" target="_blank" rel="noopener" href="${esc('https://wa.me/?text=' + encodeURIComponent(msgConvite()))}">Enviar pelo WhatsApp</a>` +
+        '<button class="botao pequeno" type="button" data-qr-convite>🔳 Mostrar QR Code</button></div>' +
+        `<label style="margin-top:16px">Mensagem que vai pelo WhatsApp</label><div class="msg-zap">${esc(msgConvite())}</div>`
         : `<p class="erro-txt">${!c.codigo ? 'Falta criar a propriedade CODIGO_GRUPO no Apps Script.' : 'O endereço do app ainda não é conhecido: abra o app uma vez (ele avisa o servidor sozinho) ou informe abaixo.'}</p>`) +
       `<label for="cv-url">Endereço do app das pessoas</label><input id="cv-url" placeholder="https://seu-usuario.github.io/gastos/" value="${esc(c.urlApp || '')}">` +
       '<button class="botao primario" type="button" data-salvar-url style="margin-top:12px;width:100%">Salvar endereço</button></div>';
@@ -2055,6 +2260,7 @@ const VERSAO_ADMIN = '9';
   };
   $('convite-corpo').addEventListener('click', async (e) => {
     if (e.target.closest('[data-copiar-convite]')) { copiar(linkConvite()); return; }
+    if (e.target.closest('[data-qr-convite]')) { mostrarQrConvite(); return; } // v10
     if (e.target.closest('[data-salvar-url]')) {
       const r = await tentar(chamar('admSalvarUrlApp', $('cv-url').value.trim()), 'Endereço salvo.');
       if (r) { D.convite = r; RENDER.convite(); }
@@ -2661,24 +2867,20 @@ const VERSAO_ADMIN = '9';
   async function imagemDaTela() {
     try {
       await carregarHtml2canvas();
+      // v10: com o "Tamanho de tudo", a cópia é desenhada sem o zoom e ampliada no fim (senão o texto sai pequeno e espaçado)
+      const z = zoomAtual();
       const canvas = await window.html2canvas(document.body, {
-        backgroundColor: '#eef2f6', logging: false, useCORS: true, scale: Math.min(2, window.devicePixelRatio || 1),
-        x: window.scrollX, y: window.scrollY, width: window.innerWidth, height: window.innerHeight,
-        windowWidth: document.documentElement.clientWidth, windowHeight: window.innerHeight,
+        backgroundColor: '#eef2f6', logging: false, useCORS: true, scale: z * Math.min(2, window.devicePixelRatio || 1),
+        x: window.scrollX / z, y: window.scrollY / z, width: window.innerWidth / z, height: window.innerHeight / z,
+        windowWidth: document.documentElement.clientWidth / z, windowHeight: window.innerHeight / z,
+        scrollX: window.scrollX / z, scrollY: window.scrollY / z,
+        onclone: (doc) => { if (z !== 1) doc.documentElement.style.zoom = '1'; },
         ignoreElements: (el) => el.id === 'toast' || el.id === 'carregando'
       });
       return await new Promise((ok) => canvas.toBlob((b) => ok(b), 'image/jpeg', 0.72));
     } catch (e) {
       return null; // sem a imagem, o pedido vai assim mesmo
     }
-  }
-  function blobParaBase64(blob) {
-    return new Promise((ok, falhou) => {
-      const r = new FileReader();
-      r.onload = () => ok(String(r.result).split(',')[1] || '');
-      r.onerror = () => falhou(r.error);
-      r.readAsDataURL(blob);
-    });
   }
   function fmtDur(seg) { return Math.floor(seg / 60) + ':' + String(seg % 60).padStart(2, '0'); }
   let PED = null;

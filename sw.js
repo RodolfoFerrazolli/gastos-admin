@@ -1,10 +1,11 @@
 // =====================================================================
 //  SERVICE WORKER do "Controle de Gastos - Administrador".
 //  Busca os arquivos sempre na internet (guardando uma cópia para abrir sem internet).
+//  v10: se a internet demorar mais de 3 segundos, abre a cópia guardada (a nova fica guardada quando chegar).
 //  Ao publicar uma versão nova, aumente o número abaixo.
 //  Só mexe nos caches que começam com "admin-" (os do app das pessoas ficam).
 // =====================================================================
-const VERSAO = 'admin-v9';
+const VERSAO = 'admin-v10';
 // v5: o pedido do 🐞 vai mesmo com o app fechado (quando a internet voltar) e os avisos no celular
 try { importScripts('./config.js', './admin-fundo.js'); } catch (e) { /* sem o segundo plano */ }
 const ARQUIVOS = [
@@ -22,6 +23,7 @@ const ARQUIVOS = [
   './rel/exportar.js',
   './rel/rel-app.css',
   './vendor/html2canvas.min.js',
+  './vendor/qrcode.js', // v10: QR Code do convite (qrcode-generator, MIT)
   './manifest.webmanifest',
   './icones/icone-192.png',
   './icones/badge-72.png',
@@ -96,18 +98,34 @@ self.addEventListener('message', (e) => {
   if (e.data === 'atualizar') self.skipWaiting();
 });
 
+let lentaAte = 0; // v10: até quando os arquivos vêm direto da cópia (a internet demorou há pouco)
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // o servidor (Apps Script) nunca passa pelo cache
   // o app do administrador só funciona com internet (os dados vêm do servidor): primeiro da internet,
-  // guardando uma cópia; sem internet, abre a cópia (e avisa que está sem conexão)
-  e.respondWith(
-    fetch(req).then(resp => {
-      if (resp && resp.ok) { const copia = resp.clone(); caches.open(VERSAO).then(c => c.put(req, copia)); }
-      return resp;
-    }).catch(() => caches.open(VERSAO).then(c => c.match(req, { ignoreSearch: true })).then(r => r ||
-      (req.mode === 'navigate' ? caches.open(VERSAO).then(c => c.match('./index.html')) : Response.error())))
-  );
+  // guardando uma cópia; sem internet, abre a cópia (e avisa que está sem conexão).
+  // v10: internet lenta (mais de 3 segundos sem resposta): abre a cópia guardada; a nova é guardada quando chegar.
+  // Depois disso, por 30 segundos, os outros arquivos já vêm direto da cópia (sem esperar de novo os 3 segundos cada um).
+  const rede = fetch(req).then((resp) => {
+    if (resp && resp.ok) { const copia = resp.clone(); e.waitUntil(caches.open(VERSAO).then(c => c.put(req, copia)).catch(() => { /* sem espaço */ })); }
+    return resp;
+  });
+  const guardada = () => caches.open(VERSAO).then(c => c.match(req, { ignoreSearch: true }))
+    .then(r => r || (req.mode === 'navigate' ? caches.open(VERSAO).then(c => c.match('./index.html')) : null))
+    .catch(() => null);
+  e.respondWith(new Promise((ok) => {
+    let respondeu = false;
+    const usar = (r) => { if (respondeu || !r) return false; respondeu = true; ok(r); return true; };
+    if (Date.now() < lentaAte) {
+      // a internet está lenta agora: a cópia guardada na hora (a da internet atualiza a cópia quando chegar)
+      e.waitUntil(rede.catch(() => { /* sem internet */ }));
+      guardada().then((r) => { if (!usar(r)) rede.then(usar).catch(() => usar(Response.error())); });
+      return;
+    }
+    const relogio = setTimeout(() => { lentaAte = Date.now() + 30000; guardada().then(usar); }, 3000);
+    rede.then((r) => { clearTimeout(relogio); usar(r); })
+      .catch(() => { clearTimeout(relogio); guardada().then(r => { if (!usar(r)) usar(Response.error()); }); });
+  }));
 });

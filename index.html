@@ -11,6 +11,19 @@
   <link rel="apple-touch-icon" href="icones/icone-192.png">
   <link rel="stylesheet" href="estilo.css">
   <link rel="stylesheet" href="rel/rel-app.css">
+  <script>
+    // v10: "Tamanho de tudo" (só no computador), antes de desenhar a tela; e a lateral do computador quando cabe
+    (function () {
+      var z = 1;
+      try {
+        if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+          var t = Number(localStorage.getItem('adm_tamanho')) || 100;
+          if ([80, 90, 110, 125, 150, 175, 200, 250, 300].indexOf(t) >= 0) { z = t / 100; document.documentElement.style.zoom = String(z); }
+        }
+      } catch (e) { z = 1; }
+      if (window.innerWidth / z >= 900) document.documentElement.className += ' largo';
+    })();
+  </script>
 </head>
 <body>
   <!-- ============ ENTRAR (senha do painel) ============ -->

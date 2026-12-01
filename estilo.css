@@ -743,24 +743,23 @@ body.com-nav { padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
 .sync.girando svg { animation: girar-sync 1s linear infinite; }
 
 /* ---------- computador: o menu vai para a lateral ---------- */
-@media (min-width: 900px) {
-  body.com-nav { padding-bottom: 0; padding-left: 230px; }
-  .nav { top: 0; bottom: 0; right: auto; width: 230px; height: auto; display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; background: var(--azul); border-top: none; padding: 18px 12px; }
-  .nav .nav-marca { display: block; color: #fff; font-weight: 800; font-size: 16px; margin: 0 8px 18px; line-height: 1.35; }
-  .nav .nav-marca .versao { background: #f2c14e; color: #3b2b00; }
-  .nav button { flex-direction: row; justify-content: flex-start; gap: 10px; padding: 11px 12px; border-radius: 10px; color: rgba(255,255,255,.82); font-size: 15px; }
-  .nav button .i { filter: none; opacity: 1; font-size: 18px; width: 22px; text-align: center; }
-  .nav button.ativa { background: rgba(255,255,255,.14); color: #fff; }
-  .nav button.ativa::before { display: none; }
-  .nav .badge { position: static; margin-left: auto; }
-  .nav .nav-extra { display: flex; }
-  .tela { max-width: 860px; margin: 0 auto; }
-  .tela > .topo { border-radius: 0 0 14px 14px; }
-  .pend { grid-template-columns: repeat(3, 1fr); }
-  .janela.folha { align-self: center; border-radius: 18px; }
-  .fundo-adm.de-baixo { align-items: center; padding: 18px; }
-  .puxador-adm { display: none; }
-}
+/* v10: vale pela classe html.largo (largura da janela ÷ "Tamanho de tudo" ≥ 900), porque o zoom não muda o @media */
+html.largo body.com-nav { padding-bottom: 0; padding-left: 230px; }
+html.largo .nav { top: 0; bottom: 0; right: auto; width: 230px; height: auto; display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; background: var(--azul); border-top: none; padding: 18px 12px; }
+html.largo .nav .nav-marca { display: block; color: #fff; font-weight: 800; font-size: 16px; margin: 0 8px 18px; line-height: 1.35; }
+html.largo .nav .nav-marca .versao { background: #f2c14e; color: #3b2b00; }
+html.largo .nav button { flex-direction: row; justify-content: flex-start; gap: 10px; padding: 11px 12px; border-radius: 10px; color: rgba(255,255,255,.82); font-size: 15px; }
+html.largo .nav button .i { filter: none; opacity: 1; font-size: 18px; width: 22px; text-align: center; }
+html.largo .nav button.ativa { background: rgba(255,255,255,.14); color: #fff; }
+html.largo .nav button.ativa::before { display: none; }
+html.largo .nav .badge { position: static; margin-left: auto; }
+html.largo .nav .nav-extra { display: flex; }
+html.largo .tela { max-width: 860px; margin: 0 auto; }
+html.largo .tela > .topo { border-radius: 0 0 14px 14px; }
+html.largo .pend { grid-template-columns: repeat(3, 1fr); }
+html.largo .janela.folha { align-self: center; border-radius: 18px; }
+html.largo .fundo-adm.de-baixo { align-items: center; padding: 18px; }
+html.largo .puxador-adm { display: none; }
 a.botao { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 
 /* ====== v2: pedido de correção ou melhoria e a tela de trás parada ====== */
@@ -897,3 +896,29 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 .diag-res b { color: #6e4210; }
 .diag-res.ok { background: #e9f6ee; border-color: #bfe0cb; color: #1f5a37; }
 .diag-res.ok b { color: #1f5a37; }
+
+/* =====================================================================  Administrador v10  ===================================================================== */
+/* v10: a lista de lançamentos vai aparecendo aos poucos */
+.lanc-fim { height: 1px; }
+/* v10: "Tamanho de tudo" (só no computador) */
+.zoom-ctl { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 18px 0 6px; }
+.zoom-ctl .botao { width: 64px; height: 56px; font-size: 20px; font-weight: 800; padding: 0; }
+.zoom-v { min-width: 120px; text-align: center; font-size: 32px; font-weight: 800; color: var(--azul2); }
+.zoom-chips { justify-content: center; flex-wrap: wrap; padding: 8px 0 4px; }
+.teclas { text-align: center; margin-top: 12px; }
+.teclas b { display: inline-block; border: 1px solid #c9d4e0; border-bottom-width: 2px; border-radius: 6px; padding: 0 6px; background: #f7f9fb; font-size: 12.5px; color: var(--texto); }
+/* v10: no computador (mouse): destaque ao passar a setinha e o texto das telas de detalhe dá para selecionar e copiar */
+@media (hover: hover) and (pointer: fine) {
+  .cartao:hover, .pessoa:hover, .menu-lista button:hover, .menu-lista a:hover { background: #eef4fb; border-color: #b9cbe0; }
+  .cartao, .pessoa, .menu-lista button, .menu-lista a { cursor: pointer; }
+  .seg-menu button:hover { background: #eef4f9; }
+  #lanc-ver-corpo, #lanc-ver-corpo *, #gasto-corpo, #gasto-corpo * { -webkit-user-select: text; user-select: text; }
+  #lanc-ver-corpo button, #gasto-corpo button, #lanc-ver-corpo .botao, #gasto-corpo .botao { -webkit-user-select: none; user-select: none; }
+}
+/* v10: convite com a mensagem que vai pelo WhatsApp e o QR Code */
+.msg-zap { white-space: pre-wrap; background: #f3f8f4; border: 1px solid #cfe3d5; border-radius: 12px; padding: 10px 12px; font-size: 13.8px; line-height: 1.38; color: #1d2b3a; margin-top: 6px;
+  -webkit-user-select: text; user-select: text; }
+.qr-caixa { text-align: center; }
+.qr-caixa .qr-img { width: 260px; height: 260px; margin: 6px auto 8px; border-radius: 12px; border: 1px solid #d6e2ee; overflow: hidden; background: #fff; }
+.qr-caixa .qr-img svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
+.qr-caixa p { margin: 6px 0; }
