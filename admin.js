@@ -8,7 +8,7 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '10';
+const VERSAO_ADMIN = '11';
 
 (() => {
   'use strict';
@@ -234,8 +234,9 @@ const VERSAO_ADMIN = '10';
   const DESPESAS = ['seguro', 'ipva', 'licenciamento', 'multa', 'outros'];
   const COMBUSTIVEIS = ['Gasolina Comum', 'Gasolina Aditivada', 'Gasolina Premium', 'Etanol Comum', 'Etanol Aditivado', 'Diesel S10', 'Diesel S500', 'GNV'];
   const ROTULO = { confirmado: 'Confirmado', revisar: 'Para revisar', aguardando_ia: 'Aguardando IA', erro_ia: 'Erro na IA', excluido: 'Excluído' };
-  const FONTE = { sefaz: 'Site da SEFAZ (pelo QR Code)', ia: 'IA (foto da nota)', 'sefaz+ia': 'IA (site da SEFAZ + foto da nota)' };
-  const SELO_FONTE = { sefaz: ['sefaz', 'QR Code · SEFAZ'], ia: ['ia', 'IA · foto'], 'sefaz+ia': ['ia', 'SEFAZ + IA'], pendente: ['aguardando', 'não lida'] };
+  const FONTE = { sefaz: 'Site da SEFAZ (pelo QR Code)', ia: 'IA (foto da nota)', 'sefaz+ia': 'IA (site da SEFAZ + foto da nota)', xml: 'XML da nota fiscal' };
+  const SELO_FONTE = { sefaz: ['sefaz', 'QR Code · SEFAZ'], ia: ['ia', 'IA · foto'], 'sefaz+ia': ['ia', 'SEFAZ + IA'], xml: ['sefaz', 'XML da nota'], pendente: ['aguardando', 'não lida'] };
+  const ehNota = (l) => l.origem === 'foto' || l.origem === 'arquivo'; // v11: o "Lançar por arquivo" do app v18
   function situacao(l) { return l.excluido ? 'excluido' : (l.status || 'confirmado'); }
   function fonteNota(l) { return FONTE[l.fonteDados] ? l.fonteDados : 'pendente'; }
   function seloSit(l) {
@@ -244,7 +245,7 @@ const VERSAO_ADMIN = '10';
     return `<span class="selo ${cls}">${ROTULO[s] || s}</span>`;
   }
   function seloFonte(l) {
-    if (l.origem !== 'foto') return '';
+    if (!ehNota(l)) return '';
     const f = SELO_FONTE[fonteNota(l)];
     return `<span class="selo ${f[0]}">${f[1]}</span>`;
   }
@@ -646,10 +647,12 @@ const VERSAO_ADMIN = '10';
   /** Miniaturas das fotos e dos áudios de um lançamento ou gasto (tocar abre). */
   function anexosHtml(arqs) {
     if (!arqs.length) return '<div class="dica-txt" style="margin:6px 16px">Sem fotos nem áudio.</div>';
-    return '<div class="anexos">' + arqs.map(a => `<button class="anexo" type="button" data-arq="${esc(a.driveId)}" data-tipo="${a.tipo}">` +
-      (a.tipo === 'foto' ? '📷<small>ver</small>' : '🎤<small>ouvir</small>') + '</button>').join('') + '</div>' +
+    // v11: PDF e XML (o "Lançar por arquivo" e a nota da oficina do app v18)
+    const rot = (a) => a.tipo === 'documento' ? (/xml/.test(a.mime || '') ? 'XML' : 'PDF') : '';
+    return '<div class="anexos">' + arqs.map(a => `<button class="anexo${a.tipo === 'documento' ? ' doc' : ''}" type="button" data-arq="${esc(a.driveId)}" data-tipo="${a.tipo}" data-nome="${esc(a.original || '')}">` +
+      (a.tipo === 'foto' ? '📷<small>ver</small>' : a.tipo === 'documento' ? `📄<small>${rot(a)}</small>` : '🎤<small>ouvir</small>') + '</button>').join('') + '</div>' +
       '<div class="audio-caixa" data-audio></div>' +
-      `<div class="dica-txt" style="margin:0 16px 8px">${arqs.map((a, i) => `<a href="${esc(a.url)}" target="_blank" rel="noopener">${a.tipo === 'foto' ? 'foto' : 'áudio'} ${i + 1} no Drive</a>`).join(' · ')}</div>`;
+      `<div class="dica-txt" style="margin:0 16px 8px">${arqs.map((a, i) => `<a href="${esc(a.url)}" target="_blank" rel="noopener">${a.tipo === 'foto' ? 'foto' : a.tipo === 'documento' ? esc(a.original || rot(a).toLowerCase()) : 'áudio'} ${a.tipo === 'documento' && a.original ? '' : i + 1} no Drive</a>`).join(' · ')}</div>`;
   }
   async function aoTocarAnexo(e) {
     const b = e.target.closest('[data-arq]');
@@ -661,6 +664,15 @@ const VERSAO_ADMIN = '10';
       if (tipo === 'foto') {
         b.innerHTML = `<img src="${src}" alt="foto">`;
         abrirVisor(src);
+      } else if (tipo === 'documento') {
+        // v11: o PDF abre numa aba nova (o navegador mostra); o XML é baixado
+        const blob = await (await fetch(src)).blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url; link.target = '_blank'; link.rel = 'noopener';
+        if (/xml/.test(blob.type)) link.download = b.dataset.nome || 'nota.xml';
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
       } else {
         const caixa = b.closest('.tela').querySelector('[data-audio]');
         if (caixa) caixa.innerHTML = `<audio controls autoplay src="${src}"></audio>`;
@@ -697,13 +709,13 @@ const VERSAO_ADMIN = '10';
     const fotos = arqs.filter(a => a.tipo === 'foto').length;
     const audio = arqs.some(a => a.tipo === 'audio');
     let desc = l.descricao || ((l.itens || []).map(i => i.nome).filter(Boolean).join(', '));
-    if (!desc) desc = l.status === 'aguardando_ia' ? (l.origem === 'foto' ? 'Nota aguardando leitura' : 'Áudio aguardando interpretação')
-      : l.status === 'erro_ia' ? (l.origem === 'foto' ? 'Nota não lida' : 'Áudio não interpretado') : (l.categoria || 'Lançamento');
-    const icones = (l.origem === 'foto' ? '🧾' : fotos ? '📷' : '') + (audio ? '🎤' : '') + (l.lat != null ? '📍' : '');
+    if (!desc) desc = l.status === 'aguardando_ia' ? (l.origem === 'arquivo' ? 'Arquivo aguardando leitura' : l.origem === 'foto' ? 'Nota aguardando leitura' : 'Áudio aguardando interpretação')
+      : l.status === 'erro_ia' ? (l.origem === 'arquivo' ? 'Arquivo não lido' : l.origem === 'foto' ? 'Nota não lida' : 'Áudio não interpretado') : (l.categoria || 'Lançamento');
+    const icones = (l.origem === 'arquivo' ? '📄' : l.origem === 'foto' ? '🧾' : fotos ? '📷' : '') + (audio ? '🎤' : '') + (l.lat != null ? '📍' : '');
     const meta = [hora(l.dataHora), l.categoria, l.meioPagamento].filter(Boolean).join(' · ');
     const selos = [];
     if (situacao(l) !== 'confirmado') selos.push(seloSit(l));
-    else if (l.origem === 'foto') selos.push(seloFonte(l));
+    else if (ehNota(l)) selos.push(seloFonte(l));
     return `<div class="cartao${l.excluido ? ' excluido' : ''}" data-lanc="${esc(l.id)}"><div class="corpo"><div class="desc">${esc(desc)}</div>` +
       `<div class="meta"><span class="quem">${esc(primeiroNome(l.participante))}</span>${esc(meta)} ${icones}</div></div>` +
       `<div class="direita"><span class="valor">${l.valorTotal != null ? brl(l.valorTotal) : '—'}</span>${selos.join('')}</div></div>`;
@@ -782,7 +794,7 @@ const VERSAO_ADMIN = '10';
       if (F.cat && l.categoria !== F.cat) return false;
       if (F.meio && l.meioPagamento !== F.meio) return false;
       if (F.fonte) {
-        if (l.origem !== 'foto') return false;
+        if (!ehNota(l)) return false;
         if (F.fonte !== 'nota' && fonteNota(l) !== F.fonte) return false;
       }
       if (busca) {
@@ -988,14 +1000,15 @@ const VERSAO_ADMIN = '10';
       lin('Participante', esc(l.participante)) + lin('Categoria', esc(l.categoria) || '—') + lin('Pagamento', esc([l.meioPagamento, l.banco].filter(Boolean).join(' · ')) || '—') +
       lin('Titular', esc(l.titular)) + lin('Estabelecimento', esc(l.estabelecimento)) + lin('Endereço', esc(l.endereco)) +
       lin('Localização', l.lat != null ? `<a target="_blank" rel="noopener" href="${mapa(l.lat, l.lng)}">🗺️ ver no mapa</a>${l.precisao ? ' (±' + l.precisao + ' m)' : ''}` : '') +
-      lin('Lançado por', l.origem === 'voz' ? 'voz' : l.origem === 'foto' ? 'foto da nota' : 'texto');
-    if (l.origem === 'foto') {
+      lin('Lançado por', l.origem === 'voz' ? 'voz' : l.origem === 'foto' ? 'foto da nota' : l.origem === 'arquivo' ? 'arquivo (PDF, foto ou XML)' : 'texto');
+    if (ehNota(l)) {
       html += lin('Dados lidos de', esc(FONTE[l.fonteDados] || (l.status === 'aguardando_ia' ? 'ainda não lida' : '—'))) +
         lin('Chave da nota', l.chaveNota ? `<small>${esc(l.chaveNota.replace(/(\d{4})(?=\d)/g, '$1 '))}</small>` : '') +
         lin('Leitura na SEFAZ', esc(l.motivoSefaz || '')) + // v3: por que veio (ou não) do site da SEFAZ
         lin('QR Code', l.qrNota ? (/^https?:\/\/[^\/?#]*\.gov\.br(\/|$)/i.test(l.qrNota) ? `<a target="_blank" rel="noopener" href="${esc(l.qrNota)}">abrir a nota na SEFAZ</a>` : '<small>' + esc(l.qrNota.slice(0, 80)) + '</small>') : 'não encontrado');
     }
-    html += lin('Transcrição', esc(l.transcricao)) + lin('Observação da IA', esc(l.observacaoIA)) + lin('Criado em', dataHora(l.criadoEm)) +
+    html += lin('Transcrição', esc(l.transcricao)) + lin('Observação da IA', esc(l.observacaoIA)) +
+      lin('Ajuste automático', l.ajusteAuto ? '🤖 ' + esc(l.ajusteAuto) : '') + lin('Criado em', dataHora(l.criadoEm)) +
       lin('Alterado em', dataHora(l.alteradoEm) + (l.alteradoPor ? ' por ' + esc(l.alteradoPor) : '')) + '</div>';
     if ((l.itens || []).length) {
       html += '<div class="caixa"><h4>Itens</h4>' + l.itens.map(i => {
@@ -1005,11 +1018,12 @@ const VERSAO_ADMIN = '10';
         const q = peso ? '' : (i.qtd != null && i.qtd !== 1 ? qt + ' × ' : '');
         const u = peso ? ` <small class="dica-txt">(${qt} ${esc(i.unidade)}${i.unitario != null ? ' × ' + brlUnit(i.unitario) + ' o ' + esc(i.unidade) : ''})</small>`
           : (i.qtd != null && i.qtd !== 1 && i.unitario != null ? ` <small class="dica-txt">(${brlUnit(i.unitario)} cada)</small>` : '');
-        return `<div class="lin"><span>${q}${esc(i.nome || '(sem nome)')}${u}</span><b>${i.valor != null ? brl(i.valor) : ''}</b></div>`;
+        return `<div class="lin"><span>${q}${esc(i.nome || '(sem nome)')}${u}${i.auto ? ' <small class="dica-txt">🤖 incluído pelo app</small>' : ''}</span><b>${i.valor != null ? brl(i.valor) : ''}</b></div>`;
       }).join('') + '</div>';
     }
-    html += '<div class="secao">Fotos e áudio</div>' + anexosHtml(arqs);
-    const podeLer = (l.status === 'aguardando_ia' || l.status === 'erro_ia') && !l.excluido && arqs.some(a => a.tipo === (l.origem === 'foto' ? 'foto' : 'audio'));
+    html += `<div class="secao">${l.origem === 'arquivo' ? 'Arquivos' : 'Fotos e áudio'}</div>` + anexosHtml(arqs);
+    const podeLer = (l.status === 'aguardando_ia' || l.status === 'erro_ia') && !l.excluido &&
+      arqs.some(a => (ehNota(l) ? (a.tipo === 'foto' || a.tipo === 'documento') : a.tipo === 'audio'));
     // v6: só para ver (o ✏️ no alto edita; o Excluir fica no menu de segurar e no fim da edição)
     if (l.excluido) html += '<div class="acoes um"><button class="botao primario" type="button" data-restaurar>Restaurar</button></div>';
     else if (podeLer) html += '<div class="acoes um"><button class="botao" type="button" data-ler>🤖 Ler agora</button></div>';
@@ -2158,17 +2172,17 @@ const VERSAO_ADMIN = '10';
     html += '<div class="caixa"><h4>Testar a conexão</h4><p class="dica-txt">Usa 1 pedido do limite gratuito.</p><button class="botao pequeno" type="button" id="ia-testar">Testar conexão com a IA</button><div id="ia-teste"></div></div>';
     html += '<div class="caixa"><h4>Fila da IA</h4><p class="dica-txt">Áudios e notas aguardando leitura ou com erro. A rotina tenta de novo a cada 15 minutos; aqui você força na hora.</p>' +
       (fila.length ? fila.map(l => {
-        const nota = l.origem === 'foto';
-        const tem = (D.arquivos[l.id] || []).some(a => a.tipo === (nota ? 'foto' : 'audio'));
-        return `<div class="lin"><div>${nota ? '🧾 Nota' : '🎤 Áudio'} de ${esc(l.participante)}<div class="sub">${quandoCurto(l.dataHora)} · ${ROTULO[l.status]}` +
+        const nota = ehNota(l);
+        const tem = (D.arquivos[l.id] || []).some(a => nota ? (a.tipo === 'foto' || a.tipo === 'documento') : a.tipo === 'audio');
+        return `<div class="lin"><div>${l.origem === 'arquivo' ? '📄 Arquivo' : nota ? '🧾 Nota' : '🎤 Áudio'} de ${esc(l.participante)}<div class="sub">${quandoCurto(l.dataHora)} · ${ROTULO[l.status]}` +
           `${l.tentativasIA ? ' · ' + l.tentativasIA + ' tentativa(s)' : ''}${tem ? (l.observacaoIA ? '<br>' + esc(l.observacaoIA) : '') : '<br><i>' + (nota ? 'a foto' : 'o áudio') + ' ainda não chegou do celular</i>'}</div></div>` +
           (tem ? `<button class="botao pequeno" type="button" data-ler="${esc(l.id)}">Ler agora</button>` : '') + '</div>';
       }).join('') : '<p class="dica-txt">Nada na fila. 👍</p>') + '</div>';
-    const c = { sefaz: 0, ia: 0, 'sefaz+ia': 0, pendente: 0 };
+    const c = { sefaz: 0, ia: 0, 'sefaz+ia': 0, xml: 0, pendente: 0 };
     let n = 0;
-    D.lancamentos.forEach(l => { if (!l.excluido && l.origem === 'foto') { c[fonteNota(l)]++; n++; } });
+    D.lancamentos.forEach(l => { if (!l.excluido && ehNota(l)) { c[fonteNota(l)]++; n++; } });
     html += `<div class="caixa"><h4>Notas fiscais lidas (${n})</h4>` + (n ? `<div class="lin"><span>QR Code (SEFAZ)</span><b>${c.sefaz}</b></div><div class="lin"><span>IA (foto)</span><b>${c.ia}</b></div>` +
-      `<div class="lin"><span>SEFAZ + IA</span><b>${c['sefaz+ia']}</b></div><div class="lin"><span>Ainda não lidas</span><b>${c.pendente}</b></div>` : '<p class="dica-txt">Nenhuma nota fiscal lançada ainda.</p>') + '</div>';
+      `<div class="lin"><span>SEFAZ + IA</span><b>${c['sefaz+ia']}</b></div>${c.xml ? `<div class="lin"><span>XML da nota</span><b>${c.xml}</b></div>` : ''}<div class="lin"><span>Ainda não lidas</span><b>${c.pendente}</b></div>` : '<p class="dica-txt">Nenhuma nota fiscal lançada ainda.</p>') + '</div>';
     $('ia-corpo').innerHTML = html;
   };
   $('ia-corpo').addEventListener('click', async (e) => {
