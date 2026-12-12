@@ -925,3 +925,44 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 
 /* v11: arquivos PDF e XML */
 .anexo.doc { background: linear-gradient(135deg,#fde7d6,#f6c9a6); }
+
+/* ===================== v12 ===================== */
+/* "salvando…" no próprio pedido + nuvem no topo (Opção A) */
+.st-salvar { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; border-radius: 12px; padding: 2px 9px; margin-left: 6px; vertical-align: 1px; }
+.st-salvar.salv { background: #e8f0fa; color: #1d3a5c; }
+.st-salvar.ok { background: #e7f6ee; color: #1f6b43; }
+.st-salvar.erro { background: #fff4e0; color: #8a4a06; }
+.st-salvar .gira, .nuvem-salvar .gira { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #9db9d8; border-top-color: #1d3a5c; animation: fila-gira .8s linear infinite; flex: none; box-sizing: border-box; }
+.st-tentar { white-space: nowrap; margin-left: 6px; font-size: 12px; font-weight: 800; color: #1d5fa3; background: #fff; border: 1px solid #b9cde3; border-radius: 12px; padding: 2px 9px; min-height: 0; cursor: pointer; vertical-align: 1px; }
+.nuvem-salvar { position: fixed; top: 12px; right: 60px; z-index: 60; background: #fff; color: #1d3a5c; border: 0; border-radius: 16px; padding: 4px 10px; font-size: 13px; font-weight: 800;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .2); display: flex; gap: 6px; align-items: center; min-height: 0; cursor: pointer; }
+.nuvem-salvar.erro { background: #fff4e0; color: #8a4a06; }
+/* espaço do Google Drive (Início e Mais) */
+.drv { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-radius: 12px; padding: 9px 12px; margin: 10px 16px 4px; border: 1px solid #cfe0d6; background: #f3faf5; width: calc(100% - 32px); box-sizing: border-box; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.drv .ic { font-size: 20px; flex: none; }
+.drv .tx { flex: 1; min-width: 0; font-size: 13px; color: #34495e; }
+.drv .tx b { font-size: 14px; color: #1f5f3a; }
+.drv .br { display: block; height: 7px; border-radius: 4px; background: #dfe8e2; margin-top: 5px; overflow: hidden; }
+.drv .br i { display: block; height: 100%; background: #2f9e5f; border-radius: 4px; }
+.drv .pc { font-weight: 800; font-size: 14px; color: #1f5f3a; flex: none; }
+.drv.am { border-color: #f0d4a8; background: #fff8ec; }
+.drv.am .tx b, .drv.am .pc { color: #8a4a06; }
+.drv.am .br { background: #f3e5cc; }
+.drv.am .br i { background: #e39b2f; }
+.drv.vm { border-color: #ecc9c6; background: #fdf1f0; }
+.drv.vm .tx b, .drv.vm .pc { color: #a12a22; }
+.drv.vm .br { background: #f3d6d3; }
+.drv.vm .br i { background: #d64541; }
+.drv .av { flex: 0 0 100%; font-size: 13px; line-height: 1.35; color: #8a4a06; font-weight: 600; }
+.drv.vm .av { color: #a12a22; }
+/* cópias de segurança (Mais) */
+.cps { background: #fff; border: 1px solid #dfe6ee; border-radius: 14px; padding: 12px 14px; margin: 12px 16px; }
+.cps h3 { margin: 0 0 4px; font-size: 16px; color: #1d3a5c; }
+.cps p { margin: 0 0 10px; font-size: 13px; color: #5a6b7d; line-height: 1.4; }
+.cps .lin { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13.5px; padding: 7px 0; border-top: 1px solid #eef2f6; color: #34495e; }
+.cps .lin small { color: #8a97a5; }
+.cps .lin.mais { color: #8a97a5; }
+.cps .lin a { color: #1a5fb4; font-weight: 600; text-decoration: underline; }
+.cps .ok { background: #e7f6ee; color: #1f6b43; border-radius: 10px; padding: 7px 10px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.cps .bts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.melh .cab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; } /* v12: o "salvando…" cabe na linha de baixo */

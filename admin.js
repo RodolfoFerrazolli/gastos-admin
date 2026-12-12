@@ -8,10 +8,31 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '11';
+const VERSAO_ADMIN = '12';
 
 (() => {
   'use strict';
+
+  /** v12: áudio gravado sem a duração (webm do Chrome): o navegador descobre a duração e volta ao começo. */
+  function consertarDuracao(el) {
+    if (!el || el.dataset.dur) return;
+    el.dataset.dur = '1';
+    el.preload = 'metadata';
+    const arrumar = () => {
+      if (el.duration !== Infinity && !isNaN(el.duration)) return;
+      const tocava = !el.paused;
+      const volta = () => { el.removeEventListener('timeupdate', volta); el.currentTime = 0; if (tocava) el.play().catch(() => {}); };
+      el.addEventListener('timeupdate', volta);
+      try { el.currentTime = 1e101; } catch (e) { el.removeEventListener('timeupdate', volta); }
+    };
+    if (el.readyState >= 1) arrumar(); else el.addEventListener('loadedmetadata', arrumar, { once: true });
+  }
+  // qualquer <audio> que aparecer na tela passa pelo conserto
+  new MutationObserver((ms) => ms.forEach(m => m.addedNodes.forEach(n => {
+    if (n.nodeType !== 1) return;
+    if (n.tagName === 'AUDIO') consertarDuracao(n);
+    else n.querySelectorAll && n.querySelectorAll('audio').forEach(consertarDuracao);
+  }))).observe(document.documentElement, { childList: true, subtree: true });
   const $ = (id) => document.getElementById(id);
 
   // ------------------------------------------------------------------
@@ -722,6 +743,28 @@ const VERSAO_ADMIN = '11';
   }
 
   // ---------------- Início ----------------
+  // v12: o espaço do Google Drive (amarelo a partir de 80%, vermelho a partir de 95%)
+  function gb(bytes) { return (bytes / 1073741824).toFixed(1).replace('.', ',').replace(/,0$/, '') + ' GB'; }
+  function htmlDrive() {
+    const d = D && D.drive;
+    if (!d || !d.limite) return '';
+    const pct = Number(d.pct) || 0;
+    const cls = pct >= 95 ? ' vm' : pct >= 80 ? ' am' : '';
+    const pctTxt = String(Math.round(pct)) + '%';
+    return `<button type="button" class="drv${cls}" data-drive><span class="ic">${cls ? '⚠️' : '☁️'}</span><span class="tx"><b>Google Drive: ${gb(d.usado)} de ${gb(d.limite)}</b>${cls ? '' : ' · fotos, áudios e arquivos de todos'}` +
+      `<span class="br"><i style="width:${Math.min(100, Math.max(1, pct))}%"></i></span></span><span class="pc">${pctTxt}</span>` +
+      (cls ? `<span class="av">${pct >= 95 ? 'Quase cheio! Quando encher, as fotos e os áudios param de subir.' : 'Está ficando cheio. Quando encher, as fotos e os áudios param de subir.'} Toque para ver o que fazer.</span>` : '') + '</button>';
+  }
+  function explicarDrive() {
+    const d = D && D.drive;
+    if (!d || !d.limite) return;
+    const j = abrirJanela(`<h3>☁️ Espaço do Google Drive</h3><p>Usado: <b>${gb(d.usado)}</b> de <b>${gb(d.limite)}</b> (${Math.round(d.pct)}%). ` +
+      'O espaço é o da conta do Google do organizador (o Gmail, o Drive e o Google Fotos dividem o mesmo espaço).</p>' +
+      '<p>O app avisa neste celular quando passar de <b>80%</b> e de <b>95%</b>. Quando encher, as fotos, os áudios e os arquivos param de subir (os lançamentos continuam).</p>' +
+      '<p><b>Para liberar espaço:</b> apague arquivos grandes que não são do app no Drive (e esvazie a lixeira do Drive), apague e-mails com anexos grandes no Gmail, ou aumente o espaço no Google One.</p>' +
+      '<div class="botoes-j"><a class="botao" target="_blank" rel="noopener" href="https://drive.google.com/drive/quota">Ver no Google</a><button class="botao primario" data-ok type="button">Entendi</button></div>');
+    j.querySelector('[data-ok]').onclick = () => fecharJanela();
+  }
   RENDER.inicio = () => {
     $('ini-versao').textContent = 'v' + VERSAO_ADMIN;
     $('ini-sub').textContent = 'Controle de Gastos · atualizado ' + (carregadoEm ? quandoCurto(carregadoEm).replace(/^hoje, /, 'às ') : '');
@@ -734,7 +777,7 @@ const VERSAO_ADMIN = '11';
     const erros = fila.filter(l => l.status === 'erro_ia').length;
     const revisar = D.lancamentos.filter(l => !l.excluido && l.status === 'revisar').length + (D.registros || []).filter(r => !r.excluido && r.status === 'revisar').length;
     const caixa = (acao, n, texto, extra) => `<button type="button" class="${n ? 'tem' : ''}" data-pend="${acao}"><b>${n}</b><span>${texto}</span>${extra ? `<small>${extra}</small>` : ''}</button>`;
-    let html = '';
+    let html = htmlDrive(); // v12
     if (swEsperando) html += '<div class="alerta-caixa azul"><span>Há uma nova versão do app do administrador.</span><button class="botao pequeno" data-acao="atualizar-app" type="button">Atualizar</button></div>';
     html += '<div class="secao">Esperando você</div><div class="pend">' +
       caixa('pessoas', pedCad, plural(pedCad, 'Pedido de cadastro', 'Pedidos de cadastro')) +
@@ -761,6 +804,7 @@ const VERSAO_ADMIN = '11';
     $('inicio-corpo').innerHTML = html;
   };
   $('inicio-corpo').addEventListener('click', (e) => {
+    if (e.target.closest('[data-drive]')) { explicarDrive(); return; } // v12
     const p = e.target.closest('[data-pend]');
     if (p) {
       const a = p.dataset.pend;
@@ -1825,7 +1869,7 @@ const VERSAO_ADMIN = '11';
     const melh = melhoriasNovas();
     const fila = filaIA().length;
     const badge = (n) => n ? `<span class="badge">${n}</span>` : '';
-    $('mais-corpo').innerHTML = '<div class="secao">Cuidar</div><div class="menu-lista">' +
+    $('mais-corpo').innerHTML = htmlDrive() + htmlCopias() + '<div class="secao">Cuidar</div><div class="menu-lista">' +
       `<button type="button" data-ir="lixo"><span class="ic">🗑️</span>Excluídos<span class="x">${prox != null ? '⏳ próximo em ' + plural(prox, '1 dia', '# dias') : 'vazio'} ${badge(lixo.length)}</span></button>` +
       `<button type="button" data-ir="melh"><span class="ic">🐞</span>Melhorias<span class="x">${melh ? '' : 'nada novo'} ${badge(melh)}</span></button>` +
       `<button type="button" data-ir="ia"><span class="ic">🤖</span>IA<span class="x">${fila ? plural(fila, '1 na fila', '# na fila') : 'fila vazia'}</span></button>` +
@@ -1849,6 +1893,61 @@ const VERSAO_ADMIN = '11';
       $('mais-corpo').insertBefore(sec, $('mais-corpo').firstChild);
     }
   };
+  // v12: cópias de segurança da planilha (o servidor faz uma por dia, à meia-noite)
+  let COPIAS = null; // { copias, ultima, pasta }
+  let copiasTodas = false;
+  let copiasBuscando = false;
+  let copiaFazendo = false;
+  let copiasFalhou = 0;
+  const DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  function dataHoraCopia(ms) {
+    const d = new Date(ms);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} · ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  }
+  function htmlCopias() {
+    let h = '<div class="cps" id="cps"><h3>🛟 Cópias de segurança da planilha</h3>' +
+      '<p>Todo dia, à meia-noite (entre 00:00 e 00:15), o servidor faz sozinho uma cópia da planilha numa pasta do seu Drive. ' +
+      'Ficam as cópias dos <b>últimos 7 dias</b> e a de cada <b>domingo das últimas 4 semanas</b>.</p>';
+    if (!COPIAS) {
+      const tentarDeNovo = !copiasBuscando && Date.now() - copiasFalhou > 60000;
+      h += `<div class="dica-txt">${copiasBuscando || tentarDeNovo ? 'Buscando as cópias…' : 'Não foi possível ver as cópias agora (o servidor está na versão 18?).'}</div>`;
+      if (tentarDeNovo) setTimeout(buscarCopias, 0);
+    } else {
+      const lista = COPIAS.copias || [];
+      const u = lista[0];
+      if (u) {
+        const hoje = new Date(u.em).toDateString() === new Date().toDateString();
+        h += `<div class="ok">✓ Última cópia: ${hoje ? 'hoje, ' : ''}${dataHoraCopia(u.em).replace(' · ', ' às ')}</div>`;
+      } else h += '<div class="dica-txt">Nenhuma cópia ainda. A primeira sai hoje à meia-noite (ou toque em "Fazer uma cópia agora").</div>';
+      const mostra = copiasTodas ? lista : lista.slice(0, 3);
+      h += mostra.map(c => `<div class="lin"><span>${dataHoraCopia(c.em)} <small>(${DIAS_SEMANA[new Date(c.em).getDay()]})</small></span><a target="_blank" rel="noopener" href="${esc(c.url)}">abrir</a></div>`).join('');
+      if (!copiasTodas && lista.length > 3) h += `<div class="lin mais"><span>… mais ${plural(lista.length - 3, '1 cópia', '# cópias')}</span><a href="#" data-copias-todas>ver todas (${lista.length})</a></div>`;
+    }
+    h += '<div class="bts">' + (COPIAS && COPIAS.pasta ? `<a class="botao pequeno" target="_blank" rel="noopener" href="${esc(COPIAS.pasta)}">📂 Abrir a pasta no Drive</a>` : '') +
+      `<button class="botao pequeno primario" type="button" data-copia-agora${copiaFazendo ? ' disabled' : ''}>${copiaFazendo ? 'Fazendo a cópia…' : 'Fazer uma cópia agora'}</button></div></div>`;
+    return h;
+  }
+  function trocarCopias() { const c = $('cps'); if (c) c.outerHTML = htmlCopias(); }
+  async function buscarCopias() {
+    if (copiasBuscando) return;
+    copiasBuscando = true;
+    try { COPIAS = await chamarFundo('admCopias'); } catch (e) { COPIAS = null; copiasFalhou = Date.now(); }
+    copiasBuscando = false;
+    if (TELA === 'mais') trocarCopias();
+  }
+  $('mais-corpo').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-drive]')) { explicarDrive(); return; }
+    if (e.target.closest('[data-copias-todas]')) { e.preventDefault(); copiasTodas = true; trocarCopias(); return; }
+    if (e.target.closest('[data-copia-agora]')) {
+      if (copiaFazendo) return;
+      copiaFazendo = true; trocarCopias();
+      const r = await tentar(chamar('admFazerCopia'), 'Cópia feita.');
+      copiaFazendo = false;
+      if (r && r.copias) COPIAS = r;
+      trocarCopias();
+    }
+  });
   $('mais-corpo').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ir]');
     if (b) { ir(b.dataset.ir); return; }
@@ -1979,7 +2078,7 @@ const VERSAO_ADMIN = '11';
       const ras = RASCUNHO_MELH[m0.id];
       const m = ras ? Object.assign({}, m0, ras) : m0;
       return `<div class="melh${melhoriaConcluida(m0) ? ' concluida' : ''}" data-melh="${esc(m.id)}">` +
-      `<div class="cab">Pedido nº ${m.numero} <span class="selo ${cls[m0.situacao] || ''}">${esc(m0.situacao)}</span>${ras ? '<span class="rascunho">não salvo</span>' : ''}</div>` +
+      `<div class="cab">Pedido nº ${m.numero} <span class="selo ${cls[m0.situacao] || ''}">${esc(m0.situacao)}</span>${ras ? '<span class="rascunho">não salvo</span>' : ''}${htmlEstadoMelh(m0.id)}</div>` +
       `<div class="m-tela">${m.tela ? 'Tela #' + esc(m.tela) + ' ' : ''}${esc(m.nomeTela || 'tela não identificada')} · ${esc(m.participante)} · ${quandoCurto(m.criadoEm)}` +
       `${m.versaoApp ? ' · app v' + esc(m.versaoApp) : ''}${m.aparelho ? ' · ' + celularHtml(m.aparelhoNome, m.aparelho) : ''}${m.janela ? ' · janela: “' + esc(m.janela) + '”' : ''}</div>` +
       (m.texto ? `<div class="m-txt">✍️ ${esc(m.texto)}</div>` : '') +
@@ -2031,31 +2130,71 @@ const VERSAO_ADMIN = '11';
     b.classList.toggle('erro', ok === false);
     b.innerHTML = (ok ? '' : '<span class="gira"></span>') + esc(texto);
   }
-  let barraRelogio = null;
+  // v12 (Opção A): o "salvando…" aparece no próprio pedido, e uma nuvenzinha no topo conta o que falta salvar.
+  // Nada fica por cima da tela (antes uma faixa embaixo atrapalhava os toques no celular).
+  const ESTADO_MELH = {}; // id -> { e: 'salvando' | 'ok' | 'erro', msg }
+  let acordarFila = null;
+  function htmlEstadoMelh(id) {
+    const st = ESTADO_MELH[id];
+    if (!st) return '';
+    if (st.e === 'salvando') return '<span class="st-salvar salv"><span class="gira"></span>salvando…</span>';
+    if (st.e === 'ok') return '<span class="st-salvar ok">✓ salvo</span>';
+    return `<span class="st-salvar erro" title="${esc(st.msg || '')}">⚠️ não salvou</span><button type="button" class="st-tentar" data-tentar-melh>Tentar de novo</button>`;
+  }
+  function mostrarEstadoMelh() {
+    document.querySelectorAll('[data-melh]').forEach((c) => {
+      const cab = c.querySelector('.cab');
+      if (!cab) return;
+      cab.querySelectorAll('.st-salvar, .st-tentar').forEach(x => x.remove());
+      const h = htmlEstadoMelh(c.dataset.melh);
+      if (h) cab.insertAdjacentHTML('beforeend', h);
+    });
+    let n = $('nuvem-salvar');
+    const falta = FILA_MELH.length;
+    const erro = FILA_MELH.some(f => ESTADO_MELH[f.id] && ESTADO_MELH[f.id].e === 'erro');
+    if (!falta) { if (n) n.remove(); return; }
+    if (!n) { document.body.insertAdjacentHTML('beforeend', '<button type="button" id="nuvem-salvar" class="nuvem-salvar" aria-label="Pedidos sendo salvos"></button>'); n = $('nuvem-salvar'); }
+    n.classList.toggle('erro', erro);
+    n.innerHTML = (erro ? '⚠️' : '<span class="gira"></span>') + '☁️ ' + falta;
+    n.title = erro ? 'Não deu para salvar agora. Toque para tentar de novo.' : (falta > 1 ? 'Salvando ' + falta + ' pedidos…' : 'Salvando o pedido…');
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-tentar-melh], #nuvem-salvar')) return;
+    if (FILA_MELH.some(f => ESTADO_MELH[f.id] && ESTADO_MELH[f.id].e === 'erro')) {
+      FILA_MELH.forEach(f => { ESTADO_MELH[f.id] = { e: 'salvando' }; });
+      mostrarEstadoMelh();
+      if (acordarFila) acordarFila(); else rodarFilaMelh();
+    } else if (FILA_MELH.length) aviso(FILA_MELH.length > 1 ? `Salvando ${FILA_MELH.length} pedidos… pode continuar.` : 'Salvando o pedido… pode continuar.', 2500);
+  });
   async function rodarFilaMelh() {
     if (filaRodando) return;
     filaRodando = true;
-    clearTimeout(barraRelogio);
     while (FILA_MELH.length) {
       const f = FILA_MELH[0];
-      const nums = FILA_MELH.map(x => 'nº ' + x.numero).join(', ');
-      barraFila(FILA_MELH.length > 1 ? `Salvando os pedidos ${nums} no servidor… pode continuar.` : `Salvando o pedido nº ${f.numero} no servidor… pode continuar.`);
+      FILA_MELH.forEach(x => { if (!ESTADO_MELH[x.id] || ESTADO_MELH[x.id].e === 'ok') ESTADO_MELH[x.id] = { e: 'salvando' }; });
+      ESTADO_MELH[f.id] = { e: 'salvando' };
+      mostrarEstadoMelh();
+      const dados = f.dados;
       try {
-        await chamarFundo('admSalvarMelhoria', f.id, f.dados);
-        FILA_MELH.shift();
-        if (!FILA_MELH.length) {
-          barraFila(`✓ Pedido nº ${f.numero} salvo.`, true);
-          barraRelogio = setTimeout(() => barraFila(''), 3000);
+        await chamarFundo('admSalvarMelhoria', f.id, dados);
+        if (f.dados === dados) FILA_MELH.shift(); // (se mudou de novo enquanto salvava, salva a versão nova)
+        if (!FILA_MELH.includes(f)) {
+          ESTADO_MELH[f.id] = { e: 'ok' };
+          setTimeout(() => { if (ESTADO_MELH[f.id] && ESTADO_MELH[f.id].e === 'ok') { delete ESTADO_MELH[f.id]; mostrarEstadoMelh(); } }, 4000);
         }
+        mostrarEstadoMelh();
       } catch (e) {
-        if (e instanceof ErroSessao) { barraFila(''); filaRodando = false; return; } // volta depois de entrar de novo
+        if (e instanceof ErroSessao) { filaRodando = false; return; } // volta depois de entrar de novo
         f.tentativas = (f.tentativas || 0) + 1;
         const espera = Math.min(60, 5 * f.tentativas);
-        barraFila(`Não deu para salvar o pedido nº ${f.numero} (${erroMsg(e)}). Tentando de novo em ${espera} s… nada foi perdido.`, false);
-        await new Promise(ok => setTimeout(ok, espera * 1000));
+        ESTADO_MELH[f.id] = { e: 'erro', msg: `${erroMsg(e)}. Tentando de novo em ${espera} s… nada foi perdido.` };
+        mostrarEstadoMelh();
+        await new Promise((ok) => { const r = setTimeout(ok, espera * 1000); acordarFila = () => { clearTimeout(r); ok(); }; });
+        acordarFila = null;
       }
     }
     filaRodando = false;
+    mostrarEstadoMelh();
   }
   window.addEventListener('online', () => { if (FILA_MELH.length) rodarFilaMelh(); });
   $('melh-corpo').addEventListener('input', (e) => {
@@ -2137,6 +2276,7 @@ const VERSAO_ADMIN = '11';
       const dados = { situacao: sit, anotacao: caixa.querySelector('[data-anotacao]').value, resposta };
       const ja = FILA_MELH.find(x => x.id === m.id);
       if (ja) ja.dados = dados; else FILA_MELH.push({ id: m.id, numero: m.numero, dados });
+      ESTADO_MELH[m.id] = { e: 'salvando' };
       Object.assign(m, dados);
       delete RASCUNHO_MELH[m.id];
       atualizarContadores();
@@ -2290,7 +2430,8 @@ const VERSAO_ADMIN = '11';
   const TIPOS_AVISO = [
     ['melhoria', '🐞 Pedido de melhoria ou correção', ''],
     ['senha', '🔑 Pedido de código para trocar a senha', 'você manda o código pelo WhatsApp'],
-    ['cadastro', '👤 Pessoa excluída pedindo para voltar', 'você aceita ou recusa em Pessoas']
+    ['cadastro', '👤 Pessoa excluída pedindo para voltar', 'você aceita ou recusa em Pessoas'],
+    ['drive', '☁️ Google Drive ficando cheio', 'quando passar de 80% e de 95%'] // v12
   ];
   const suportaAvisos = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   function chaveB64(b64) {
