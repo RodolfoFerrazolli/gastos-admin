@@ -966,3 +966,33 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 .cps .ok { background: #e7f6ee; color: #1f6b43; border-radius: 10px; padding: 7px 10px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 .cps .bts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .melh .cab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; } /* v12: o "salvando…" cabe na linha de baixo */
+
+/* ===== Administrador v13: celulares pequenos e letra grande do Android ===== */
+/* a barra de baixo nunca fica mais larga que a tela (com a letra grande, o "Mais" saía da tela) */
+/* (cada botão fica com a largura do seu nome; os outros dividem o resto) */
+.nav button { padding: 0 2px; white-space: nowrap; }
+@media (max-width: 380px) { .nav button { font-size: 10.5px; } }
+/* "Hoje" e "Total" sem quebrar o número: com pouco espaço, um embaixo do outro */
+.numeros { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.8em), 1fr)); }
+.numeros b { white-space: nowrap; }
+/* pneus (editar veículo): as colunas encolhem em vez de alargar a tela */
+.pn-lin { grid-template-columns: minmax(0, 1fr) minmax(0, 118px) minmax(0, 96px); }
+.pn-lin b { overflow-wrap: anywhere; }
+@media (max-width: 400px) {
+  .pn-lin { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 6px; }
+  .pn-lin > b { grid-column: 1 / -1; }
+  .pn-lin.cab > span:first-child { display: none; }
+}
+/* textos sem espaço muito compridos não alargam a tela */
+.lin > span, .lin > b:not(:only-child) { min-width: 0; }
+.dica-txt { overflow-wrap: anywhere; }
+/* botões pequenos demais para o dedo: a mesma aparência, com mais área de toque */
+.mini-btn { padding: 9px 0; }
+.tirar { padding: 6px 11px; min-height: 34px; }
+.fotos-ed .ft .x { width: 32px; height: 32px; }
+.link-pequeno { padding: 9px 0; }
+.chip { min-height: 34px; }
+/* Excluídos: o "Apaga de vez em…" e o Restaurar descem um embaixo do outro quando não cabem */
+.lixo .r { flex-wrap: wrap; }
+/* o texto embaixo do título da tela usa até 2 linhas (antes era cortado com "…" na primeira) */
+.topo-sub { white-space: normal; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
