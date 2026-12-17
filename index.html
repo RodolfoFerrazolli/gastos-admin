@@ -43,7 +43,11 @@
         <p id="ent-texto">Área só do organizador. Entre com a senha do painel.</p>
         <label for="ent-senha">Senha do painel</label>
         <input id="ent-senha" type="password" autocomplete="current-password">
-        <label class="marcar"><input type="checkbox" id="ent-mostrar"> Mostrar senha</label>
+        <label class="marcar" id="ent-mostrar-bloco"><input type="checkbox" id="ent-mostrar"> Mostrar senha</label>
+        <!-- v14: no computador, a senha pode ficar salva (a senha de verdade não fica guardada: nada para exibir) -->
+        <p class="senha-salva oculto" id="ent-salva">🔒 Senha salva neste computador · clique no campo para digitar outra</p>
+        <label class="marcar oculto" id="ent-salvar-bloco"><input type="checkbox" id="ent-salvar"> Salvar a senha neste computador</label>
+        <p class="salvar-dica oculto" id="ent-salvar-dica">Nas próximas vezes, é só clicar em <b>Entrar</b>. A senha não fica à mostra.</p>
         <p class="erro-txt" id="ent-erro"></p>
         <button class="botao primario grande" id="ent-entrar" type="button">Entrar</button>
         <p id="ent-rodape" style="font-size:13px;margin-top:18px">Este aparelho fica conectado até você tocar em <b>Sair</b>. Dá para desconectar de longe pelo outro aparelho (Mais &gt; Aparelhos conectados).</p>

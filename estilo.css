@@ -996,3 +996,10 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 .lixo .r { flex-wrap: wrap; }
 /* o texto embaixo do título da tela usa até 2 linhas (antes era cortado com "…" na primeira) */
 .topo-sub { white-space: normal; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* v14: o nome que veio na nota (o app aprende o estabelecimento) */
+.na-nota { display: block; margin-top: 3px; font-size: 12.5px; color: #56708a; font-weight: 500; overflow-wrap: anywhere; }
+.na-nota b { color: #34495e; }
+/* v14: senha salva no computador */
+.senha-salva { margin: 6px 0 4px; font-size: 14px; color: #1f7a45; font-weight: 700; }
+.salvar-dica { font-size: 13px; color: #56708a; margin: 2px 0 6px 30px; line-height: 1.4; }
+#ent-senha[readonly] { background: #f1f4f7; cursor: pointer; letter-spacing: 2px; }

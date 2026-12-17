@@ -8,7 +8,7 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '13';
+const VERSAO_ADMIN = '14';
 
 (() => {
   'use strict';
@@ -1031,6 +1031,15 @@ const VERSAO_ADMIN = '13';
     };
   }
 
+  /** v14: quem vendeu, do jeito que veio na nota (o app aprende o estabelecimento com isso). O CPF aparece com parte escondida. */
+  function naNotaHtml(l) {
+    if (!l.notaNome && !l.notaDoc) return '';
+    const d = String(l.notaDoc || '');
+    const doc = d.length === 11 ? `CPF ***.${d.slice(3, 6)}.${d.slice(6, 9)}-**` : d.length === 14 ? `CNPJ ${d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}` : '';
+    const partes = [l.notaNome ? `<b>${esc(l.notaNome)}</b>` : '', doc].filter(Boolean).join(' · ');
+    return `<span class="na-nota">🧾 Na nota: ${partes}${l.fichaEsquecida ? ' <small>(esquecido)</small>' : ''}</span>`;
+  }
+
   // ---------------- Lançamento (ver) ----------------
   RENDER['lanc-ver'] = ({ id }) => {
     const l = lancPorId(id);
@@ -1041,8 +1050,8 @@ const VERSAO_ADMIN = '13';
     let html = `<div class="vtopo"><div class="linha1"><div class="n">${esc(l.descricao || '(sem descrição)')}</div><b>${brl(l.valorTotal)}</b></div>` +
       `<div class="s">${dataHora(l.dataHora)} · ${seloSit(l)} ${seloFonte(l)}</div>${l.excluido ? `<div style="margin-top:6px">${prazoHtml(l.excluidoEm)}</div>` : ''}</div>`;
     html += '<div class="det">' +
-      lin('Participante', esc(l.participante)) + lin('Categoria', esc(l.categoria) || '—') + lin('Pagamento', esc([l.meioPagamento, l.banco].filter(Boolean).join(' · ')) || '—') +
-      lin('Titular', esc(l.titular)) + lin('Estabelecimento', esc(l.estabelecimento)) + lin('Endereço', esc(l.endereco)) +
+      lin('Participante', esc(l.participante)) + lin('Categoria', (esc(l.categoria) || '—') + (l.catAprendida ? ' ✨' : '')) + lin('Pagamento', esc([l.meioPagamento, l.banco].filter(Boolean).join(' · ')) || '—') +
+      lin('Titular', esc(l.titular)) + lin('Estabelecimento', l.estabelecimento ? esc(l.estabelecimento) + (l.estabAprendido ? ' ✨' : '') + naNotaHtml(l) : (l.notaNome ? naNotaHtml(l) : '')) + lin('Endereço', esc(l.endereco)) +
       lin('Localização', l.lat != null ? `<a target="_blank" rel="noopener" href="${mapa(l.lat, l.lng)}">🗺️ ver no mapa</a>${l.precisao ? ' (±' + l.precisao + ' m)' : ''}` : '') +
       lin('Lançado por', l.origem === 'voz' ? 'voz' : l.origem === 'foto' ? 'foto da nota' : l.origem === 'arquivo' ? 'arquivo (PDF, foto ou XML)' : 'texto');
     if (ehNota(l)) {
@@ -2788,6 +2797,40 @@ const VERSAO_ADMIN = '13';
       }
     }
   };
+  // ------------------------------------------------------------------
+  //  v14: senha salva no computador. A senha de verdade NÃO fica guardada: só a liberação deste computador
+  //  (o aparelho já está conectado). O campo mostra só pontinhos; clicar nele esquece a senha salva.
+  //  Para de valer com Sair, desconectando o aparelho pelo outro (Aparelhos conectados) ou trocando a senha do painel.
+  // ------------------------------------------------------------------
+  const SenhaSalva = {
+    ligada() { try { return !Digital.celular() && !!localStorage.getItem('adm_senha_salva') && !!TOKEN; } catch (e) { return false; } },
+    esquecer() { guardar('adm_senha_salva', null); },
+    salvar() { guardar('adm_senha_salva', '1'); }
+  };
+  const PONTINHOS = '••••••••••';
+  /** O campo da senha: salva (pontinhos, sem "Mostrar senha") ou para digitar (com "Salvar a senha neste computador" no PC). */
+  function modoSenha(salva) {
+    const campo = $('ent-senha');
+    campo.dataset.salva = salva ? '1' : '';
+    campo.readOnly = !!salva;
+    campo.type = 'password';
+    campo.value = salva ? PONTINHOS : '';
+    $('ent-mostrar').checked = false;
+    $('ent-mostrar-bloco').classList.toggle('oculto', !!salva);
+    $('ent-salva').classList.toggle('oculto', !salva);
+    const pc = !Digital.celular();
+    $('ent-salvar-bloco').classList.toggle('oculto', !!salva || !pc);
+    $('ent-salvar-dica').classList.toggle('oculto', !!salva || !pc);
+    $('ent-salvar').checked = false;
+  }
+  /** Clicou no campo da senha salva: esquece na hora e deixa digitar. */
+  function esquecerSenhaSalva() {
+    if ($('ent-senha').dataset.salva !== '1') return;
+    SenhaSalva.esquecer();
+    modoSenha(false);
+    setTimeout(() => $('ent-senha').focus(), 30);
+  }
+
   let PORTAO = false;   // true: o aparelho já está conectado; falta só a digital ou a senha para abrir
   let DIGITAL_FALHOU = false;
   function liberarApp() {
@@ -2819,6 +2862,9 @@ const VERSAO_ADMIN = '13';
     $('ent-rodape').classList.add('oculto');
     const comDigital = Digital.celular() && Digital.ligada() && (await Digital.disponivel());
     modoEntrar(comDigital);
+    const salva = !comDigital && SenhaSalva.ligada(); // v14
+    modoSenha(salva);
+    if (salva) $('ent-texto').textContent = 'É só clicar em Entrar.';
     if (comDigital) setTimeout(entrarComDigital, 350);
   }
   async function entrarComDigital() {
@@ -2872,17 +2918,23 @@ const VERSAO_ADMIN = '13';
     $('ent-texto').textContent = 'Área só do organizador. Entre com a senha do painel.';
     $('ent-rodape').classList.remove('oculto');
     modoEntrar(false);
+    SenhaSalva.esquecer(); // v14: o aparelho saiu (ou a senha do painel mudou): a senha salva deixa de valer
+    modoSenha(false);
     if (!urlServidor()) $('ent-erro').textContent = 'O app não encontrou o endereço do servidor (arquivo config.js).';
   }
   function sairLocal(msg) {
+    SenhaSalva.esquecer(); // v14
     TOKEN = '';
     guardar('adm_token', null);
     mostrarEntrar(msg);
   }
   async function entrar() {
+    // v14: senha salva neste computador: libera direto (a conexão do aparelho é conferida ao carregar; se caiu, pede a senha)
+    if (PORTAO && TOKEN && $('ent-senha').dataset.salva === '1' && SenhaSalva.ligada()) { liberarApp(); return; }
     const senha = $('ent-senha').value;
     $('ent-erro').textContent = '';
     if (!senha) { $('ent-erro').textContent = 'Digite a senha do painel.'; return; }
+    const querSalvar = !Digital.celular() && $('ent-salvar').checked; // v14
     const b = $('ent-entrar');
     b.disabled = true;
     b.textContent = 'Entrando…';
@@ -2897,11 +2949,12 @@ const VERSAO_ADMIN = '13';
           if (e.codigo !== 'acao_desconhecida') throw e;
           conferido = false; // servidor antigo (sem conferirSenha): entra do jeito de sempre
         }
-        if (conferido) { liberarApp(); oferecerDigital(); return; }
+        if (conferido) { if (querSalvar) SenhaSalva.salvar(); else SenhaSalva.esquecer(); liberarApp(); oferecerDigital(); return; }
       }
       const r = await api('entrar', { senha, aparelho: descricaoAparelho() });
       TOKEN = r.token;
       guardar('adm_token', TOKEN);
+      if (querSalvar) SenhaSalva.salvar(); else SenhaSalva.esquecer(); // v14
       INFO = { urlPlanilha: r.urlPlanilha, urlPasta: r.urlPasta, versaoServidor: r.versaoServidor, dataServidor: r.dataServidor || '' };
       guardar('adm_info', JSON.stringify(INFO));
       PORTAO = false;
@@ -2919,7 +2972,11 @@ const VERSAO_ADMIN = '13';
   }
   $('ent-entrar').onclick = entrar;
   $('ent-senha').addEventListener('keydown', (e) => { if (e.key === 'Enter') entrar(); });
-  $('ent-mostrar').addEventListener('change', (e) => { $('ent-senha').type = e.target.checked ? 'text' : 'password'; });
+  $('ent-mostrar').addEventListener('change', (e) => { if ($('ent-senha').dataset.salva === '1') { e.target.checked = false; return; } $('ent-senha').type = e.target.checked ? 'text' : 'password'; });
+  ['pointerdown', 'focus', 'keydown'].forEach((ev) => $('ent-senha').addEventListener(ev, (e) => {
+    if (ev === 'keydown' && e.key === 'Enter') return; // Enter entra (com a senha salva também)
+    esquecerSenhaSalva();
+  }));
 
   // ------------------------------------------------------------------
   //  Botões gerais
