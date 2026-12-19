@@ -8,7 +8,7 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '15';
+const VERSAO_ADMIN = '16';
 
 // v24/v15: campos de valor e quantidade só aceitam números e uma vírgula ("." vira vírgula).
 // Vale para todo <input data-num="N"> (N = casas depois da vírgula; 0 = só números).
@@ -801,15 +801,65 @@ const VERSAO_ADMIN = '15';
       `<span class="br"><i style="width:${Math.min(100, Math.max(1, pct))}%"></i></span></span><span class="pc">${pctTxt}</span>` +
       (cls ? `<span class="av">${pct >= 95 ? 'Quase cheio! Quando encher, as fotos e os áudios param de subir.' : 'Está ficando cheio. Quando encher, as fotos e os áudios param de subir.'} Toque para ver o que fazer.</span>` : '') + '</button>';
   }
+  // v16: "📦 O que o app usa" (só dentro da janela do Google Drive). O servidor mede de madrugada, uma vez por dia.
+  function tam(b) {
+    b = Number(b) || 0;
+    if (b >= 1073741824) return (b / 1073741824).toFixed(2).replace('.', ',').replace(/0$/, '') + ' GB';
+    if (b >= 1048576) return Math.round(b / 1048576) + ' MB';
+    if (b >= 1024) return Math.round(b / 1024) + ' KB';
+    return b ? b + ' bytes' : '0';
+  }
+  let medindoUso = false;
+  function htmlUsoApp() {
+    const u = D && D.driveUso;
+    const d = D && D.drive;
+    let h = '<div class="drv-app" id="drv-app"><h4><span>📦 O que o app usa</span><span>' + (u ? tam(u.total) : '') + '</span></h4>';
+    if (!u) {
+      h += `<p class="dica-txt">${medindoUso ? 'Medindo… (pode levar um ou dois minutos)' : 'Ainda não foi medido. O servidor mede sozinho de madrugada, uma vez por dia.'}</p>`;
+    } else {
+      const partes = [['fotos', '🟦', 'Fotos (notas, veículos, galeria)', '#3b82f6'], ['audios', '🟧', 'Áudios', '#f59e0b'],
+        ['arquivos', '🟩', 'Arquivos (PDF) e relatórios', '#10b981'], ['copias', '🟪', 'Cópias de segurança da planilha', '#8b5cf6'],
+        ['melhorias', '⬜', 'Melhorias (áudios e prints)', '#9ca3af'], ['outros', '▫️', 'Outros', '#d1d5db']];
+      const tot = Math.max(1, Number(u.total) || 0);
+      h += '<div class="br2">' + partes.filter(([k]) => u[k] > 0).map(([k, , , c]) => `<i style="width:${Math.max(0.8, u[k] / tot * 100)}%;background:${c}"></i>`).join('') + '</div>';
+      h += partes.filter(([k]) => k !== 'outros' || u[k] > 0).map(([k, ic, t]) => `<div class="lin"><span>${ic} ${t}</span><b>${tam(u[k])}</b></div>`).join('');
+      if (u.celulas != null) {
+        const pc = Math.round(u.celulas / (u.limiteCelulas || 10000000) * 1000) / 10;
+        const mil = (n) => (n >= 1000000 ? (n / 1000000).toFixed(1).replace('.', ',').replace(',0', '') + ' milhões' : n >= 1000 ? Math.round(n / 1000) + ' mil' : String(n));
+        h += `<div class="lin"><span>📊 Planilha</span><b>${mil(u.celulas)} de 10 milhões de células (${String(pc).replace('.', ',')}%)</b></div>`;
+      }
+      const dt = new Date(u.em);
+      const hoje = dt.toDateString() === new Date().toDateString();
+      const hora = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+      const quando = hoje ? 'hoje às ' + hora : String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + ' às ' + hora;
+      const pd = d && d.usado ? Math.round(u.total / d.usado * 100) : null;
+      h += `<small>${pd != null ? '= ' + Math.min(100, pd) + '% do que está usado no Drive · ' : ''}medido ${quando}${u.parcial ? ' (parte: muitos arquivos)' : ''}</small>`;
+    }
+    h += `<button type="button" class="link-medir" data-medir-uso${medindoUso ? ' disabled' : ''}>${medindoUso ? 'Medindo…' : '🔄 Medir agora'}</button></div>`;
+    return h;
+  }
+  async function medirUsoAgora(j) {
+    if (medindoUso) return;
+    medindoUso = true;
+    const troca = () => { const el = j.querySelector('#drv-app'); if (el) el.outerHTML = htmlUsoApp(); };
+    troca();
+    try {
+      const r = await chamar('admMedirUso');
+      if (r && r.uso && D) D.driveUso = r.uso;
+    } catch (e) { aviso('Não foi possível medir agora: ' + erroMsg(e), 5000); }
+    medindoUso = false;
+    troca();
+  }
   function explicarDrive() {
     const d = D && D.drive;
     if (!d || !d.limite) return;
     const j = abrirJanela(`<h3>☁️ Espaço do Google Drive</h3><p>Usado: <b>${gb(d.usado)}</b> de <b>${gb(d.limite)}</b> (${Math.round(d.pct)}%). ` +
-      'O espaço é o da conta do Google do organizador (o Gmail, o Drive e o Google Fotos dividem o mesmo espaço).</p>' +
+      'O espaço é o da conta do Google do organizador (o Gmail, o Drive e o Google Fotos dividem o mesmo espaço).</p>' + htmlUsoApp() +
       '<p>O app avisa neste celular quando passar de <b>80%</b> e de <b>95%</b>. Quando encher, as fotos, os áudios e os arquivos param de subir (os lançamentos continuam).</p>' +
       '<p><b>Para liberar espaço:</b> apague arquivos grandes que não são do app no Drive (e esvazie a lixeira do Drive), apague e-mails com anexos grandes no Gmail, ou aumente o espaço no Google One.</p>' +
       '<div class="botoes-j"><a class="botao" target="_blank" rel="noopener" href="https://drive.google.com/drive/quota">Ver no Google</a><button class="botao primario" data-ok type="button">Entendi</button></div>');
     j.querySelector('[data-ok]').onclick = () => fecharJanela();
+    j.addEventListener('click', (e) => { if (e.target.closest('[data-medir-uso]')) medirUsoAgora(j); });
   }
   RENDER.inicio = () => {
     $('ini-versao').textContent = 'v' + VERSAO_ADMIN;
@@ -1954,7 +2004,10 @@ const VERSAO_ADMIN = '15';
       '<div class="secao">Configurar</div><div class="menu-lista">' +
       '<button type="button" data-ir="listas"><span class="ic">🏷️</span>Listas<span class="x">categorias e pagamentos</span></button>' +
       '<button type="button" data-ir="convite"><span class="ic">🔗</span>Link de convite e endereço do app<span class="x">›</span></button>' +
-      '<button type="button" data-ir="aparelhos"><span class="ic">📱</span>Aparelhos conectados<span class="x">deste app</span></button></div>' +
+      '<button type="button" data-ir="aparelhos"><span class="ic">📱</span>Aparelhos conectados<span class="x">deste app</span></button>' +
+      // v16: a biometria deste celular fica aqui (antes era a seção "Segurança", lá em cima)
+      (Digital.celular() && Digital.disponivelCache !== false ? '<button type="button" data-digital><span class="ic">🔐</span>Entrar com a biometria' +
+        `<span class="x">neste celular <span class="interruptor${Digital.ligada() ? ' on' : ''}" role="switch" aria-checked="${Digital.ligada()}"></span></span></button>` : '') + '</div>' +
       // v10: "Tamanho de tudo" (só no computador)
       (ehPC() ? `<div class="secao">Neste computador</div><div class="menu-lista"><button type="button" data-tamanho><span class="ic">🔍</span>Tamanho de tudo<span class="x">${tamanhoAtual()}%</span></button></div>` : '') +
       '<div class="secao">Google</div><div class="menu-lista">' +
@@ -1962,13 +2015,6 @@ const VERSAO_ADMIN = '15';
       `<a target="_blank" rel="noopener" href="${esc(INFO.urlPasta || '#')}"><span class="ic">📁</span>Abrir a pasta no Drive<span class="x">↗</span></a></div>` +
       '<div class="menu-lista"><button type="button" data-sair class="sair"><span class="ic">🚪</span>Sair deste aparelho</button></div>' +
       `<p class="dica-txt" style="text-align:center">Administrador v${VERSAO_ADMIN} · servidor v${esc(INFO.versaoServidor || '?')}${INFO.dataServidor ? ' · ' + esc(INFO.dataServidor) : ''}</p>`;
-    // v3: Segurança (a digital deste celular)
-    if (Digital.celular() && Digital.disponivelCache !== false) {
-      const sec = document.createElement('div');
-      sec.innerHTML = '<div class="secao">Segurança</div><div class="menu-lista"><button type="button" data-digital><span class="ic">👆</span>Entrar com a digital' +
-        `<span class="x">neste celular <span class="interruptor${Digital.ligada() ? ' on' : ''}" role="switch" aria-checked="${Digital.ligada()}"></span></span></button></div>`;
-      $('mais-corpo').insertBefore(sec, $('mais-corpo').firstChild);
-    }
   };
   // v12: cópias de segurança da planilha (o servidor faz uma por dia, à meia-noite)
   let COPIAS = null; // { copias, ultima, pasta }
@@ -2031,10 +2077,10 @@ const VERSAO_ADMIN = '15';
     if (e.target.closest('[data-tamanho]')) { janelaTamanho(); return; } // v10
     if (e.target.closest('[data-digital]')) {
       if (Digital.ligada()) {
-        if (!(await confirmar('Desligar a digital neste celular? Ao abrir o app, vai pedir a senha do painel.', 'Desligar'))) return;
+        if (!(await confirmar('Desligar a biometria neste celular? Ao abrir o app, vai pedir a senha do painel.', 'Desligar'))) return;
         Digital.desligar();
-        aviso('Digital desligada neste celular.');
-      } else if (await Digital.cadastrar()) aviso('Pronto! Nas próximas vezes, é só a digital.', 3500);
+        aviso('Biometria desligada neste celular.');
+      } else if (await Digital.cadastrar()) aviso('Pronto! Nas próximas vezes, é só a biometria.', 3500);
       redesenhar();
       return;
     }

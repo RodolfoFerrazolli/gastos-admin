@@ -1007,3 +1007,14 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 /* v15: Galeria do veículo - o cartão das fotos do cadastro */
 .selo.cadastro { background: #e5eefb; color: #1f57a6; margin-top: 4px; }
 .cartao-cadastro .direita { display: flex; flex-direction: column; align-items: flex-end; }
+
+/* ===== v16: "O que o app usa" (na janela do Google Drive) ===== */
+.drv-app { font-size: 14px; color: #374151; margin: 8px 0 10px; }
+.drv-app h4 { margin: 10px 0 6px; font-size: 15px; color: #1f2937; display: flex; justify-content: space-between; gap: 8px; }
+.drv-app .lin { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed #e5e7eb; }
+.drv-app .lin b { text-align: right; }
+.drv-app .br2 { height: 8px; border-radius: 4px; background: #e5e7eb; overflow: hidden; display: flex; margin: 8px 0 4px; }
+.drv-app .br2 i { display: block; height: 100%; }
+.drv-app small { display: block; color: #6b7280; margin-top: 4px; }
+.drv-app .link-medir { margin-top: 6px; background: none; border: 0; padding: 4px 0; color: #2f6fb0; font: inherit; font-size: 13.5px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.drv-app .link-medir[disabled] { color: #9ca3af; text-decoration: none; }
