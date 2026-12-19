@@ -8,7 +8,53 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '14';
+const VERSAO_ADMIN = '15';
+
+// v24/v15: campos de valor e quantidade só aceitam números e uma vírgula ("." vira vírgula).
+// Vale para todo <input data-num="N"> (N = casas depois da vírgula; 0 = só números).
+(function () {
+  function limpar(txt, casas, colado, podeNeg) {
+    let s = String(txt == null ? '' : txt);
+    const neg = podeNeg && /^\s*-/.test(s);
+    if (colado) {
+      s = s.replace(/[R$\s]/g, '');
+      if (s.includes(',')) s = s.replace(/\./g, '');
+      else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // "1.500" colado = mil e quinhentos
+    }
+    s = s.replace(/\./g, ',').replace(/[^\d,]/g, '');
+    if (casas <= 0) s = s.replace(/,/g, '');
+    const i = s.indexOf(',');
+    if (i >= 0) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/,/g, '').slice(0, casas);
+    return (neg ? '-' : '') + s;
+  }
+  function aplicar(el, colado) {
+    const casas = Number(el.dataset.num || 0);
+    const antes = el.value;
+    const podeNeg = /^\s*-/.test(el.dataset.numAntes || ''); // um valor negativo que já existia (ex.: desconto) não perde o sinal
+    const novo = limpar(antes, casas, colado, podeNeg);
+    if (novo !== antes) {
+      let pos = el.selectionStart == null ? antes.length : el.selectionStart;
+      const vale = limpar(antes.slice(0, pos), casas, colado, podeNeg).length; // o cursor fica depois do mesmo número
+      el.value = novo;
+      try { pos = Math.min(vale, novo.length); el.setSelectionRange(pos, pos); } catch (e) { /* alguns tipos de campo */ }
+    }
+    el.dataset.numAntes = el.value;
+  }
+  document.addEventListener('focusin', (e) => { const el = e.target; if (el && el.matches && el.matches('input[data-num]')) el.dataset.numAntes = el.value; }, true);
+  document.addEventListener('beforeinput', (e) => {
+    const el = e.target;
+    if (!el || !el.matches || !el.matches('input[data-num]')) return;
+    if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') el.dataset.numColado = '1';
+  }, true);
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el || !el.matches || !el.matches('input[data-num]')) return;
+    const colado = el.dataset.numColado === '1' || e.inputType === 'insertFromPaste';
+    delete el.dataset.numColado;
+    aplicar(el, colado);
+  }, true);
+  window.SoNumeros = { limpar };
+})();
 
 (() => {
   'use strict';
@@ -1137,8 +1183,8 @@ const VERSAO_ADMIN = '14';
     return `<select id="${id}"><option value="">${vazio}</option>` + v.map(x => `<option${x === atual ? ' selected' : ''}>${esc(x)}</option>`).join('') + '</select>';
   }
   function itemEdHtml(i = {}) {
-    return `<div class="item-ed"><input placeholder="Item" value="${esc(i.nome || '')}"><input placeholder="Qtd." inputmode="decimal" value="${i.qtd != null ? String(i.qtd).replace('.', ',') : ''}">` +
-      `<input placeholder="Valor" inputmode="decimal" value="${valorTexto(i.valor)}"><button type="button" data-tirar-item aria-label="Tirar o item">✕</button></div>`;
+    return `<div class="item-ed"><input placeholder="Item" value="${esc(i.nome || '')}"><input placeholder="Qtd." inputmode="decimal" data-num="3" value="${i.qtd != null ? String(i.qtd).replace('.', ',') : ''}">` +
+      `<input placeholder="Valor" inputmode="decimal" data-num="2" value="${valorTexto(i.valor)}"><button type="button" data-tirar-item aria-label="Tirar o item">✕</button></div>`;
   }
   RENDER['lanc-editar'] = ({ id }) => {
     const l = lancPorId(id);
@@ -1148,7 +1194,7 @@ const VERSAO_ADMIN = '14';
       `<label for="le-part">Participante</label><input id="le-part" value="${esc(l.participante)}">` +
       `<label for="le-desc">Descrição</label><input id="le-desc" value="${esc(l.descricao)}">` +
       `<div class="grade2"><div><label for="le-data">Data e hora</label><input type="datetime-local" id="le-data" value="${paraInputLocal(l.dataHora)}"></div>` +
-      `<div><label for="le-valor">Valor total (R$)</label><input id="le-valor" inputmode="decimal" value="${valorTexto(l.valorTotal)}"></div></div>` +
+      `<div><label for="le-valor">Valor total (R$)</label><input id="le-valor" inputmode="decimal" data-num="2" value="${valorTexto(l.valorTotal)}"></div></div>` +
       `<div class="grade2"><div><label for="le-cat">Categoria</label>${selectHtml('le-cat', D.listas.categorias, l.categoria)}</div>` +
       `<div><label for="le-meio">Pagamento</label>${selectHtml('le-meio', D.listas.meios, l.meioPagamento)}</div></div>` +
       `<div class="grade2"><div><label for="le-banco">Banco/conta</label><input id="le-banco" value="${esc(l.banco)}"></div>` +
@@ -1561,6 +1607,18 @@ const VERSAO_ADMIN = '14';
       catch (e) { if (b.isConnected) b.innerHTML = '📷<small>tocar para ver</small>'; }
     });
   }
+  /** v15: as fotos tiradas no cadastro do veículo (o cartão "Fotos do veículo" da Galeria). */
+  function fotosDoCadastro(v) {
+    const fotos = (D.arquivos[v.id] || []).filter(a => a.tipo === 'foto');
+    const j = abrirJanela(`<h3>🚗 Fotos do veículo</h3><p class="dica-txt">${plural(fotos.length, '1 foto tirada', '# fotos tiradas')} ao cadastrar o ${esc(nomeVeic(v))}. Toque numa foto para ver grande.</p>` +
+      '<div class="fotos-veic">' + fotos.map(a => `<button class="anexo" type="button" data-arq="${esc(a.driveId)}" data-tipo="foto">📷<small>carregando…</small></button>`).join('') + '</div>' +
+      '<div class="botoes-j"><button class="botao primario" type="button" data-fechar-fotos>Fechar</button></div>', { deBaixo: true });
+    j.querySelector('[data-fechar-fotos]').onclick = () => fecharJanela();
+    j.querySelectorAll('[data-arq]').forEach(async (b) => {
+      try { const src = await baixarArquivo(b.dataset.arq); if (b.isConnected) b.innerHTML = `<img src="${src}" alt="foto do veículo">`; }
+      catch (e) { if (b.isConnected) b.innerHTML = '📷<small>tocar para ver</small>'; }
+    });
+  }
   $('veiculo-info').onclick = () => { const v = veiculoPorId(DADOS.id); if (v) infoVeiculo(v); };
 
   RENDER.veiculo = ({ id }) => {
@@ -1580,7 +1638,16 @@ const VERSAO_ADMIN = '14';
     const tipos = [['', 'Todos'], ['abastecimento', '⛽ Abastecimento'], ['manutencao', '🔧 Manutenção'], ['despesas', '🧾 Despesas'], ['galeria', '📷 Galeria']];
     html += '<div class="chips" style="padding-top:2px">' + tipos.map(([k, r]) => `<button type="button" class="chip${VG === k ? ' on' : ''}" data-vg="${k}">${r}</button>`).join('') + '</div>';
     const lista = regs.filter(r => !VG || (VG === 'despesas' ? DESPESAS.includes(r.tipo) : r.tipo === VG));
-    if (!lista.length) html += '<div class="vazio-adm">Nenhum gasto aqui.</div>';
+    // v15: na Galeria, as fotos tiradas no cadastro do veículo aparecem primeiro, num cartão só (como no app)
+    const fotosCad = VG === 'galeria' ? (D.arquivos[v.id] || []).filter(a => a.tipo === 'foto') : [];
+    if (fotosCad.length) {
+      html += `<div class="cartao cartao-cadastro" data-fotos-veic="${esc(v.id)}" role="button" tabindex="0"><div class="corpo"><div class="desc">🚗 Fotos do veículo</div>` +
+        `<div class="meta">${plural(fotosCad.length, '1 foto', '# fotos')} · tiradas no cadastro</div></div>` +
+        `<div class="direita"><span class="valor">📷 ${fotosCad.length}</span><span class="selo cadastro">Cadastro</span></div></div>`;
+    }
+    // v15: a frase de "vazio" de cada aba
+    const VAZIO = { '': 'Não há gastos neste veículo.', abastecimento: 'Não há abastecimentos.', manutencao: 'Não há manutenções.', despesas: 'Não há despesas.', galeria: 'Não há fotos na galeria.' };
+    if (!lista.length && !fotosCad.length) html += `<div class="vazio-adm">${VAZIO[VG || ''] || 'Não há gastos aqui.'}</div>`;
     let mes = '';
     lista.forEach(r => {
       const m = String(r.data || '').slice(0, 7);
@@ -1606,6 +1673,7 @@ const VERSAO_ADMIN = '14';
     }
     const g = t.closest('[data-gasto]');
     if (g) { ir('gasto', { id: g.dataset.gasto }); return; }
+    if (t.closest('[data-fotos-veic]')) { fotosDoCadastro(v); return; } // v15
     if (t.closest('[data-editar-veic]')) { ir('veiculo-editar', { id: v.id }); return; }
     const tc = t.closest('[data-tirar]');
     if (tc) {
@@ -1648,9 +1716,9 @@ const VERSAO_ADMIN = '14';
       `<label for="ve-tipo">Tipo</label><select id="ve-tipo"><option value="carro"${v.tipo === 'moto' ? '' : ' selected'}>🚗 Carro</option>` +
       `<option value="moto"${v.tipo === 'moto' ? ' selected' : ''}>🏍️ Moto</option></select>` + // v8
       `<div class="grade2"><div><label for="ve-montadora">Montadora</label><input id="ve-montadora" value="${esc(v.montadora)}"></div><div><label for="ve-modelo">Modelo</label><input id="ve-modelo" value="${esc(v.modelo)}"></div></div>` +
-      `<div class="grade2"><div><label for="ve-ano">Ano</label><input id="ve-ano" inputmode="numeric" value="${esc(v.ano || '')}"></div><div><label for="ve-placa">Placa</label><input id="ve-placa" value="${esc(v.placa)}"></div></div>` +
+      `<div class="grade2"><div><label for="ve-ano">Ano</label><input id="ve-ano" inputmode="numeric" data-num="0" maxlength="4" value="${esc(v.ano || '')}"></div><div><label for="ve-placa">Placa</label><input id="ve-placa" value="${esc(v.placa)}"></div></div>` +
       `<div class="grade2"><div><label for="ve-cor">Cor</label><input id="ve-cor" value="${esc(v.cor || '')}"></div>` +
-      `<div><label for="ve-tanque">Tanque <small>(litros)</small></label><input id="ve-tanque" inputmode="decimal" value="${v.tanque ? String(v.tanque).replace('.', ',') : ''}"></div></div>` +
+      `<div><label for="ve-tanque">Tanque <small>(litros)</small></label><input id="ve-tanque" inputmode="decimal" data-num="2" value="${v.tanque ? String(v.tanque).replace('.', ',') : ''}"></div></div>` +
       `<label for="ve-obs">Observação <small>(até 1000 letras)</small></label><textarea id="ve-obs" maxlength="1000" rows="3">${esc(v.observacao || '')}</textarea>` +
       '<div class="secao-ed">🛞 Pneus: troca antiga</div><p class="dica-txt" style="margin:0 0 8px">A troca de antes de usar o app (a mesma de Relatório › Pneus › Informar uma troca antiga). ' +
       'Deixe em branco o pneu que não tem.</p>' +
@@ -1829,15 +1897,15 @@ const VERSAO_ADMIN = '14';
     const num = (x) => x == null ? '' : String(x).replace('.', ',');
     let html = '<div class="conteudo-adm"><p class="dica-txt">A mudança chega aos celulares na próxima sincronização.</p>' +
       `<div class="grade2"><div><label for="ge-data">Data</label><input type="date" id="ge-data" value="${esc(r.data || '')}"></div>` +
-      (gal ? '<div></div>' : `<div><label for="ge-valor">Valor (R$)</label><input id="ge-valor" inputmode="decimal" value="${valorTexto(r.valor)}"></div>`) + '</div>';
+      (gal ? '<div></div>' : `<div><label for="ge-valor">Valor (R$)</label><input id="ge-valor" inputmode="decimal" data-num="2" value="${valorTexto(r.valor)}"></div>`) + '</div>';
     if (!gal) html += `<label for="ge-pag">Forma de pagamento</label>${selectHtml('ge-pag', meios, r.formaPagamento)}`;
     if (ab) {
       html += `<label for="ge-comb">Combustível</label>${selectHtml('ge-comb', COMBUSTIVEIS, r.combustivel)}` +
-        `<div class="grade2"><div><label for="ge-preco">Valor do litro</label><input id="ge-preco" inputmode="decimal" value="${num(r.precoLitro)}"></div>` +
-        `<div><label for="ge-litros">Litros</label><input id="ge-litros" inputmode="decimal" value="${num(r.litros)}"></div></div>` +
+        `<div class="grade2"><div><label for="ge-preco">Valor do litro</label><input id="ge-preco" inputmode="decimal" data-num="3" value="${num(r.precoLitro)}"></div>` +
+        `<div><label for="ge-litros">Litros</label><input id="ge-litros" inputmode="decimal" data-num="3" value="${num(r.litros)}"></div></div>` +
         `<label class="marcar"><input type="checkbox" id="ge-cheio"${r.tanqueCheio ? ' checked' : ''}> Tanque cheio</label>`;
     }
-    if (comKm) html += `<label for="ge-km">Hodômetro (km)</label><input id="ge-km" inputmode="numeric" value="${r.hodometro == null ? '' : r.hodometro}">`;
+    if (comKm) html += `<label for="ge-km">Hodômetro (km)</label><input id="ge-km" inputmode="numeric" data-num="0" value="${r.hodometro == null ? '' : r.hodometro}">`;
     if (seg) {
       html += `<div class="grade2"><div><label for="ge-seguradora">Seguradora</label><input id="ge-seguradora" value="${esc(r.seguradora || '')}"></div>` +
         `<div><label for="ge-apolice">Nº da apólice</label><input id="ge-apolice" value="${esc(r.apolice || '')}"></div></div>` +

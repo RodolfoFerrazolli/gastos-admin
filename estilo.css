@@ -1003,3 +1003,7 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 .senha-salva { margin: 6px 0 4px; font-size: 14px; color: #1f7a45; font-weight: 700; }
 .salvar-dica { font-size: 13px; color: #56708a; margin: 2px 0 6px 30px; line-height: 1.4; }
 #ent-senha[readonly] { background: #f1f4f7; cursor: pointer; letter-spacing: 2px; }
+
+/* v15: Galeria do veículo - o cartão das fotos do cadastro */
+.selo.cadastro { background: #e5eefb; color: #1f57a6; margin-top: 4px; }
+.cartao-cadastro .direita { display: flex; flex-direction: column; align-items: flex-end; }
