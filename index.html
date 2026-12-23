@@ -11,6 +11,16 @@
   <link rel="apple-touch-icon" href="icones/icone-192.png">
   <link rel="stylesheet" href="estilo.css">
   <link rel="stylesheet" href="rel/rel-app.css">
+  <!-- v17: os arquivos do app (a mesma lista do fim da página), para o navegador buscar todos ao mesmo tempo. Têm de ficar antes da linha de proteção. -->
+  <link rel="preload" as="script" href="config.js">
+  <link rel="preload" as="script" href="trava.js">
+  <link rel="preload" as="script" href="gravador.js">
+  <link rel="preload" as="script" href="admin-fundo.js">
+  <link rel="preload" as="script" href="admin.js">
+  <link rel="preload" as="script" href="rel-ponte.js">
+  <link rel="preload" as="script" href="rel/relatorio.js">
+  <link rel="preload" as="script" href="rel/pneus.js">
+  <link rel="preload" as="script" href="rel/exportar.js">
   <script>
     // v10: "Tamanho de tudo" (só no computador), antes de desenhar a tela; e a lateral do computador quando cabe
     (function () {
@@ -24,6 +34,8 @@
       if (window.innerWidth / z >= 900) document.documentElement.className += ' largo';
     })();
   </script>
+  <!-- v17: proteção: daqui para baixo, a página só roda o que é deste app e só fala com o servidor (Google) -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://script.google.com https://script.googleusercontent.com; media-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self' data: blob:; manifest-src 'self'; object-src 'self' data: blob:; base-uri 'self'; form-action 'self'">
 </head>
 <body>
   <!-- ============ ENTRAR (senha do painel) ============ -->

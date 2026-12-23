@@ -1018,3 +1018,25 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 .drv-app small { display: block; color: #6b7280; margin-top: 4px; }
 .drv-app .link-medir { margin-top: 6px; background: none; border: 0; padding: 4px 0; color: #2f6fb0; font: inherit; font-size: 13.5px; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .drv-app .link-medir[disabled] { color: #9ca3af; text-decoration: none; }
+
+/* ===== v17 ===== */
+/* desconto: item com o valor negativo */
+.item-ed.desc input:first-child { color: #9f1d12; font-weight: 700; }
+.item-ed.desc { background: #fff6f5; border-radius: 10px; box-shadow: 0 0 0 3px #fff6f5; }
+.item-ed.desc input[readonly] { background: #f1f3f5; color: #6b7280; }
+.item-ed.desc input:nth-of-type(3) { color: #b42318; font-weight: 700; padding-left: 22px;
+  background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='4'><rect width='10' height='3' y='0.5' rx='1.5' fill='%23b42318'/></svg>") no-repeat 7px center; }
+.caixa .lin.desc, .caixa .lin.desc b { color: #b42318; font-weight: 700; }
+.com-desc { display: block; color: #1e7a44; font-weight: 600; font-size: 12.5px; }
+label small { font-weight: 400; color: var(--cinza); }
+/* restaurar uma cópia de segurança */
+.cps .lin .acs { display: flex; gap: 16px; flex: none; }
+.cps .cp-antes { background: #fbefdc; color: #7a4106; border-radius: 12px; padding: 12px 14px; margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
+.cps .cp-antes b { display: block; font-size: 15px; }
+.cps .cp-antes .bts { align-items: center; gap: 14px; }
+.cps .cp-antes a { color: #7a4106; font-weight: 600; text-decoration: underline; }
+/* erros do app no pedido do 🐞 */
+.m-erros { margin: 8px 0; font-size: 13px; background: #f6f8fb; border: 1px solid #e3e8ee; border-radius: 10px; padding: 8px 10px; }
+.m-erros summary { cursor: pointer; font-weight: 700; color: #4b5563; }
+.m-erros div { border-top: 1px dashed #dbe2ea; padding: 6px 0; overflow-wrap: anywhere; }
+.m-erros small { display: block; color: #6b7280; }

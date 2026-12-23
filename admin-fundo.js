@@ -86,7 +86,7 @@ const AdminFundo = (() => {
     const erros = [];
     const numeros = [];
     for (const m of fila.sort((a, b) => (a.criadoEm || 0) - (b.criadoEm || 0))) {
-      const melhoria = { id: m.id, criadoEm: m.criadoEm, tela: m.tela, nomeTela: m.nomeTela, texto: m.texto || '', duracao: m.duracao || 0, versaoApp: m.versaoApp || '', aparelho: m.aparelho || '' };
+      const melhoria = { id: m.id, criadoEm: m.criadoEm, tela: m.tela, nomeTela: m.nomeTela, texto: m.texto || '', duracao: m.duracao || 0, versaoApp: m.versaoApp || '', aparelho: m.aparelho || '', erros: Array.isArray(m.erros) ? m.erros : [] }; // v17: erros do app
       if (m.audio) melhoria.audio = { mime: m.audio.type || 'audio/webm', base64: await base64(m.audio) };
       if (m.imagem) melhoria.imagem = { mime: 'image/jpeg', base64: await base64(m.imagem) };
       if (Array.isArray(m.fotos) && m.fotos.length) {

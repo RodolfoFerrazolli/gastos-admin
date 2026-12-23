@@ -8,7 +8,36 @@
 //  o 🐞 de pedido de correção ou melhoria; a bolinha branca em cima de
 //  "Filtros" saiu; com uma janela aberta, a tela de trás não rola.
 // =====================================================================
-const VERSAO_ADMIN = '16';
+const VERSAO_ADMIN = '17';
+
+// v17: os erros do próprio Administrador ficam anotados neste aparelho (só os 10 últimos) e vão junto com o próximo pedido do 🐞
+const ErrosApp = (() => {
+  const CHAVE = 'adm_erros';
+  function lista() { try { const l = JSON.parse(localStorage.getItem(CHAVE) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+  function limpar() { try { localStorage.removeItem(CHAVE); } catch (e) { /* segue */ } }
+  function anotar(onde, msg) {
+    try {
+      msg = String(msg || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+      if (!msg || /ResizeObserver|^Script error/.test(msg)) return; // avisos do navegador, sem importância
+      const l = lista();
+      const igual = l.find(x => x.msg === msg && x.onde === onde);
+      if (igual) { igual.em = Date.now(); igual.n = (igual.n || 1) + 1; } else l.push({ em: Date.now(), onde: String(onde || '').slice(0, 120), msg, v: 'admin ' + VERSAO_ADMIN });
+      localStorage.setItem(CHAVE, JSON.stringify(l.slice(-10)));
+    } catch (e) { /* nunca atrapalha */ }
+  }
+  const lugar = (u, l, c) => String(u || '').split('/').pop().split('?')[0] + (l ? ':' + l + (c ? ':' + c : '') : '');
+  window.addEventListener('error', (e) => { if (e && e.message) anotar(lugar(e.filename, e.lineno, e.colno), e.message); });
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e && e.reason;
+    if (!r || r.name === 'AbortError' || /internet|servidor/i.test(r.message || '')) return; // sem internet não é erro do app
+    const m = /([\w.-]+\.js)(?:\?[^:)]*)?:(\d+):(\d+)/.exec(String(r.stack || ''));
+    anotar(m ? m[1] + ':' + m[2] + ':' + m[3] : 'promessa', r.message || r);
+  });
+  document.addEventListener('securitypolicyviolation', (e) => { // algo que a proteção da página (index.html) barrou
+    if (!/^(chrome|moz|safari)?-?extension|^about/i.test(e.blockedURI || '')) anotar('protecao', (e.violatedDirective || '') + ' ' + String(e.blockedURI || '').slice(0, 120));
+  });
+  return { lista, limpar, anotar };
+})();
 
 // v24/v15: campos de valor e quantidade só aceitam números e uma vírgula ("." vira vírgula).
 // Vale para todo <input data-num="N"> (N = casas depois da vírgula; 0 = só números).
@@ -30,7 +59,9 @@ const VERSAO_ADMIN = '16';
   function aplicar(el, colado) {
     const casas = Number(el.dataset.num || 0);
     const antes = el.value;
-    const podeNeg = /^\s*-/.test(el.dataset.numAntes || ''); // um valor negativo que já existia (ex.: desconto) não perde o sinal
+    // v17: o "–" num item do lançamento vira (ou desvira) desconto: o campo fica só com os números e avisa a linha
+    const sinal = !!el.dataset.sinal && /[-\u2010-\u2015\u2212]/.test(antes);
+    const podeNeg = !el.dataset.sinal && /^\s*-/.test(el.dataset.numAntes || ''); // um valor negativo que já existia (ex.: desconto) não perde o sinal
     const novo = limpar(antes, casas, colado, podeNeg);
     if (novo !== antes) {
       let pos = el.selectionStart == null ? antes.length : el.selectionStart;
@@ -39,6 +70,7 @@ const VERSAO_ADMIN = '16';
       try { pos = Math.min(vale, novo.length); el.setSelectionRange(pos, pos); } catch (e) { /* alguns tipos de campo */ }
     }
     el.dataset.numAntes = el.value;
+    if (sinal) el.dispatchEvent(new CustomEvent('sinal', { bubbles: true, detail: { colado: !!colado } }));
   }
   document.addEventListener('focusin', (e) => { const el = e.target; if (el && el.matches && el.matches('input[data-num]')) el.dataset.numAntes = el.value; }, true);
   document.addEventListener('beforeinput', (e) => {
@@ -168,6 +200,12 @@ const VERSAO_ADMIN = '16';
   }
   let TOKEN = '';
   try { TOKEN = localStorage.getItem('adm_token') || ''; } catch (e) { TOKEN = ''; }
+  // v17: um código sorteado deste aparelho: as tentativas erradas são contadas por aparelho (as de outro não travam este)
+  let ID_APARELHO = '';
+  try {
+    ID_APARELHO = localStorage.getItem('adm_aparelho') || '';
+    if (!ID_APARELHO) { ID_APARELHO = 'adm-' + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); localStorage.setItem('adm_aparelho', ID_APARELHO); }
+  } catch (e) { ID_APARELHO = ''; }
   let INFO = {};
   try { INFO = JSON.parse(localStorage.getItem('adm_info') || '{}') || {}; } catch (e) { INFO = {}; }
   // ---- v7: o botão Salvar fica apagado até alguma coisa mudar (e apaga de novo se voltar ao que era) ----
@@ -209,7 +247,7 @@ const VERSAO_ADMIN = '16';
   async function api(acao, dados = {}, { tempoMs = 120000, fundo = false } = {}) { // v4: fundo = sem a tela de "carregando"
     const url = urlServidor();
     if (!url) throw new Error('O app não encontrou o endereço do servidor (arquivo config.js).');
-    const corpo = Object.assign({ admin: true, acao, token: TOKEN || undefined }, dados);
+    const corpo = Object.assign({ admin: true, acao, token: TOKEN || undefined, aparelhoId: ID_APARELHO || undefined }, dados);
     const ctl = new AbortController();
     const relogio = setTimeout(() => ctl.abort(), tempoMs);
     if (!fundo) carregando(true);
@@ -276,21 +314,77 @@ const VERSAO_ADMIN = '16';
   // ------------------------------------------------------------------
   let D = null;
   let carregadoEm = 0;
-  async function carregar({ silencioso = false } = {}) {
+  // v17: o que já foi baixado fica guardado neste aparelho. Ao abrir, aparece na hora; do servidor vem só o que mudou.
+  // Uma vez por dia (ou se alguma coisa não bater) baixa tudo de novo. Ao sair do app, o guardado é apagado.
+  const UM_DIA = 86400000;
+  let sessaoDados = 0; // muda ao sair: uma resposta atrasada não volta para a tela
+  /** Junta o que veio (só o que mudou) com o que já tinha. null = não bateu: precisa baixar tudo. */
+  function juntarDados(base, r) {
+    const novo = Object.assign({}, r);
+    for (const nome of ['lancamentos', 'veiculos', 'registros']) {
+      const m = new Map((base[nome] || []).map(x => [x.id, x]));
+      (r[nome] || []).forEach(x => m.set(x.id, x));
+      const lista = ((r.ids || {})[nome] || []).map(id => m.get(id));
+      if (lista.some(x => !x)) return null;
+      novo[nome] = lista;
+    }
+    const existe = new Set([].concat(...['lancamentos', 'veiculos', 'registros'].map(n => r.ids[n])));
+    const arq = {};
+    const mudaram = new Set(r.mudaram || []);
+    Object.keys(base.arquivos || {}).forEach((id) => { if (existe.has(id) && !mudaram.has(id)) arq[id] = base.arquivos[id]; });
+    novo.arquivos = Object.assign(arq, r.arquivos);
+    novo.inteiroEm = base.inteiroEm;
+    delete novo.parcial; delete novo.ids; delete novo.mudaram;
+    return novo;
+  }
+  function usarDados(dados) {
+    D = dados;
+    aplicarFilaMelh(); // v4: pedidos salvos que ainda estão indo para o servidor
+    D.carregadoEm = Date.now();
+    D.lancamentos.sort((a, b) => (b.dataHora || 0) - (a.dataHora || 0));
+    if (D.info && D.info.urlPlanilha && D.info.urlPlanilha !== INFO.urlPlanilha) { INFO.urlPlanilha = D.info.urlPlanilha; guardar('adm_info', JSON.stringify(INFO)); } // depois de restaurar uma cópia, a planilha é outra
+    atualizarContadores();
+    redesenhar();
+  }
+  let relogioGuardar = null;
+  function guardarDados() {
+    clearTimeout(relogioGuardar);
+    if (!D || !D.agora || D.epoca === undefined) return; // servidor de antes: não tem o "só o que mudou"
+    const vez = sessaoDados;
+    relogioGuardar = setTimeout(() => {
+      if (!D || vez !== sessaoDados) return;
+      const c = Object.assign({}, D, { pedidosSenha: [], srv: INFO.versaoServidor || '', guardadoEm: Date.now() }); // os códigos de senha não ficam guardados
+      AdminFundo.gravarConfig('dados', c).catch(() => { /* opcional */ });
+    }, 400);
+  }
+  /** Ao abrir o app: mostra na hora o que estava guardado. */
+  async function mostrarGuardado() {
+    if (D || !TOKEN) return;
+    const vez = sessaoDados;
+    const g = await AdminFundo.lerConfig('dados', null).catch(() => null);
+    if (D || vez !== sessaoDados || !g || g.epoca === undefined || !Array.isArray(g.lancamentos) || !g.listas || !g.ia) return;
+    usarDados(Object.assign({}, g, { deAntes: true }));
+  }
+  function esquecerDados() { sessaoDados++; clearTimeout(relogioGuardar); AdminFundo.gravarConfig('dados', null).catch(() => { /* opcional */ }); }
+  async function carregar({ silencioso = false, tudo = false } = {}) {
+    const vez = sessaoDados;
     try {
-      const dados = await chamar('admCarregar');
-      D = dados;
-      aplicarFilaMelh(); // v4: pedidos salvos que ainda estão indo para o servidor
-      D.carregadoEm = Date.now();
+      const base = !tudo && D && D.agora && D.epoca !== undefined && D.srv !== undefined && D.srv === (INFO.versaoServidor || '') && Date.now() - (D.inteiroEm || 0) < UM_DIA ? D : null;
+      let dados = base ? await chamar('admCarregar', { desde: base.agora, epoca: base.epoca }) : await chamar('admCarregar');
+      if (dados.parcial) dados = juntarDados(base, dados) || await chamar('admCarregar');
+      if (vez !== sessaoDados) return false;
+      if (!dados.inteiroEm) dados.inteiroEm = Date.now();
+      dados.srv = INFO.versaoServidor || '';
+      if (D && D.agora && dados.agora && D.epoca === dados.epoca && dados.agora < D.agora) return true; // uma resposta mais nova já chegou
+      usarDados(dados);
+      guardarDados();
       if (FILA_MELH.length) rodarFilaMelh(); // (se a sessão tinha caído, retoma)
       carregadoEm = Date.now();
-      D.lancamentos.sort((a, b) => (b.dataHora || 0) - (a.dataHora || 0));
-      atualizarContadores();
-      redesenhar();
       religarAvisosSeCaiu(); // v7
       return true;
     } catch (e) {
-      if (!(e instanceof ErroSessao) && !silencioso) aviso('Não foi possível carregar: ' + erroMsg(e), 5000);
+      if (vez !== sessaoDados) return false;
+      if (!(e instanceof ErroSessao) && !silencioso) aviso('Não foi possível carregar: ' + erroMsg(e) + (D && D.deAntes && D.guardadoEm ? ' Mostrando o que estava guardado (' + quandoCurto(D.guardadoEm) + ').' : ''), 5000);
       return false;
     }
   }
@@ -526,10 +620,23 @@ const VERSAO_ADMIN = '16';
     }
     return true;
   }
+  /** v17: editando, com algo já mudado: a atualização dos dados não pode apagar o que está sendo digitado. */
+  function mexendo() { const c = $(TELA + '-corpo'); return !!(c && c._vigia && document.body.contains(c._vigia.botao) && !c._vigia.botao.disabled); }
+  const camposEd = () => [...$('veiculo-editar-corpo').querySelectorAll('input, select, textarea')].filter(e => e.type !== 'file' && chaveCampo(e));
+  const chaveCampo = (e) => e.id || Object.keys(e.dataset).filter(k => /^pn/.test(k)).map(k => k + ':' + e.dataset[k]).join('');
   function redesenhar() {
     if (TELA === 'entrar') return;
+    if ((TELA === 'lanc-editar' || TELA === 'gasto-editar') && mexendo()) return; // ao salvar, vai só o que mudou
+    let digitado = null;
+    if (TELA === 'veiculo-editar' && mexendo()) { // (a foto nova tem de aparecer: desenha de novo e põe de volta só o que a pessoa mudou)
+      const eram = $('veiculo-editar-corpo')._eram || new Map();
+      digitado = camposEd().map(e => [chaveCampo(e), e.value]).filter(([k, v]) => eram.get(k) !== v);
+    }
     const y = window.scrollY;
     desenhar();
+    if (digitado) {
+      digitado.forEach(([k, v]) => { const e = camposEd().find(x => chaveCampo(x) === k); if (e && e.value !== v) { e.value = v; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); } });
+    }
     if (TELA === 'lanc') lancAte(y); // v10
     window.scrollTo(0, y);
   }
@@ -1161,13 +1268,14 @@ const VERSAO_ADMIN = '16';
       lin('Alterado em', dataHora(l.alteradoEm) + (l.alteradoPor ? ' por ' + esc(l.alteradoPor) : '')) + '</div>';
     if ((l.itens || []).length) {
       html += '<div class="caixa"><h4>Itens</h4>' + l.itens.map(i => {
+        if (ehDesconto(i)) return `<div class="lin desc"><span>${esc(i.nome || 'Desconto')}</span><b>– ${brl(Math.abs(i.valor))}</b></div>`; // v17
         // v3: por peso: "0,194 kg × R$ 35,99 o kg"
         const peso = i.unidade && i.unidade !== 'un' && i.qtd != null;
         const qt = i.qtd != null ? String(Math.round(i.qtd * 1000) / 1000).replace('.', ',') : '';
         const q = peso ? '' : (i.qtd != null && i.qtd !== 1 ? qt + ' × ' : '');
         const u = peso ? ` <small class="dica-txt">(${qt} ${esc(i.unidade)}${i.unitario != null ? ' × ' + brlUnit(i.unitario) + ' o ' + esc(i.unidade) : ''})</small>`
           : (i.qtd != null && i.qtd !== 1 && i.unitario != null ? ` <small class="dica-txt">(${brlUnit(i.unitario)} cada)</small>` : '');
-        return `<div class="lin"><span>${q}${esc(i.nome || '(sem nome)')}${u}${i.auto ? ' <small class="dica-txt">🤖 incluído pelo app</small>' : ''}</span><b>${i.valor != null ? brl(i.valor) : ''}</b></div>`;
+        return `<div class="lin"><span>${q}${esc(i.nome || '(sem nome)')}${u}${i.auto ? ' <small class="dica-txt">🤖 incluído pelo app</small>' : ''}${Number(i.desconto) > 0 ? ` <small class="com-desc">🏷️ já com o desconto de ${brl(i.desconto)}</small>` : ''}</span><b>${i.valor != null ? brl(i.valor) : ''}</b></div>`;
       }).join('') + '</div>';
     }
     html += `<div class="secao">${l.origem === 'arquivo' ? 'Arquivos' : 'Fotos e áudio'}</div>` + anexosHtml(arqs);
@@ -1232,9 +1340,40 @@ const VERSAO_ADMIN = '16';
     if (atual && v.indexOf(atual) < 0) v.unshift(atual);
     return `<select id="${id}"><option value="">${vazio}</option>` + v.map(x => `<option${x === atual ? ' selected' : ''}>${esc(x)}</option>`).join('') + '</select>';
   }
-  function itemEdHtml(i = {}) {
-    return `<div class="item-ed"><input placeholder="Item" value="${esc(i.nome || '')}"><input placeholder="Qtd." inputmode="decimal" data-num="3" value="${i.qtd != null ? String(i.qtd).replace('.', ',') : ''}">` +
-      `<input placeholder="Valor" inputmode="decimal" data-num="2" value="${valorTexto(i.valor)}"><button type="button" data-tirar-item aria-label="Tirar o item">✕</button></div>`;
+  // v17: ao salvar, vai só o que mudou (antes ia a tela inteira, e apagava o que a pessoa tinha mudado no celular enquanto isso)
+  let EDIT = { id: '', orig: null, inicial: {} };
+  const igualEd = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+  function soMudou(antes, agora) {
+    const d = {};
+    Object.keys(agora).forEach((k) => { if (!igualEd(antes[k], agora[k])) d[k] = agora[k]; });
+    return d;
+  }
+  // desconto = item com o valor negativo (linha vermelha, sempre 1). O "–" na quantidade ou no valor liga e desliga, como no app.
+  const ehDesconto = (i) => !!i && i.valor != null && Number(i.valor) < 0;
+  function itemEdHtml(i = {}, k = -1) {
+    const menos = ehDesconto(i);
+    const valor = menos ? Math.abs(Number(i.valor)) : i.valor;
+    return `<div class="item-ed${menos ? ' desc' : ''}" data-i="${k}"><input placeholder="Item" value="${esc(i.nome || '')}">` +
+      `<input placeholder="Qtd." inputmode="decimal" data-num="3" data-sinal="1"${menos ? ' readonly' : ''} value="${menos ? '1' : i.qtd != null ? String(i.qtd).replace('.', ',') : ''}">` +
+      `<input placeholder="Valor" inputmode="decimal" data-num="2" data-sinal="1" value="${valorTexto(valor)}"><button type="button" data-tirar-item aria-label="Tirar o item">✕</button></div>`;
+  }
+  function trocarDesconto(d, liga) {
+    const [nome, q, v] = d.querySelectorAll('input');
+    if (liga === d.classList.contains('desc')) return;
+    d.classList.toggle('desc', liga);
+    if (liga) {
+      d.dataset.qtd = q.value;
+      if (document.activeElement === q) v.focus();
+      q.value = '1';
+      if (!nome.value.trim()) { nome.value = 'Desconto'; d.dataset.nomeAuto = '1'; }
+    } else {
+      q.value = d.dataset.qtd != null ? d.dataset.qtd : '1';
+      if (d.dataset.nomeAuto && nome.value.trim() === 'Desconto') nome.value = '';
+      delete d.dataset.nomeAuto;
+    }
+    q.readOnly = liga;
+    somaItens();
+    conferirSalvar($('lanc-editar-corpo'));
   }
   RENDER['lanc-editar'] = ({ id }) => {
     const l = lancPorId(id);
@@ -1251,14 +1390,16 @@ const VERSAO_ADMIN = '16';
       `<div><label for="le-titular">Titular</label><input id="le-titular" value="${esc(l.titular)}"></div></div>` +
       `<label for="le-estab">Estabelecimento</label><input id="le-estab" value="${esc(l.estabelecimento)}">` +
       `<label for="le-sit">Situação</label><select id="le-sit">${['confirmado', 'revisar', 'aguardando_ia', 'erro_ia'].map(s => `<option value="${s}"${s === (l.status || 'confirmado') ? ' selected' : ''}>${ROTULO[s]}</option>`).join('')}</select>` +
-      '<label>Itens</label><div class="item-cab"><span>Item</span><span>Qtd.</span><span>Valor</span><span></span></div>' +
+      '<label>Itens <small>· o “–” vira desconto</small></label><div class="item-cab"><span>Item</span><span>Qtd.</span><span>Valor</span><span></span></div>' +
       `<div id="le-itens">${(l.itens || []).map(itemEdHtml).join('')}</div><button class="mini-btn" type="button" id="le-add">+ Adicionar item</button>` +
       '<p class="dica-txt" id="le-soma"></p>' +
       '<div class="acoes" style="margin:18px 0 10px"><button class="botao" type="button" data-voltar-form>Cancelar</button><button class="botao primario" type="button" id="le-salvar">Salvar</button></div>' +
       '<button class="botao perigo largo-adm" type="button" id="le-excluir">Excluir lançamento</button></div>';
     $('lanc-editar-corpo').innerHTML = html;
+    EDIT = { id: l.id, orig: JSON.parse(JSON.stringify(l)), inicial: {} };
     travarBanco();
     somaItens();
+    EDIT.inicial = lerLancEd();
     vigiarSalvar($('lanc-editar-corpo'), $('le-salvar')); // v7
     return true;
   };
@@ -1269,13 +1410,38 @@ const VERSAO_ADMIN = '16';
     $('le-banco').disabled = d;
     if (d) $('le-banco').value = '';
   }
-  function lerItensEd() {
+function lerItensEd() {
+    const orig = (EDIT.orig && EDIT.orig.itens) || [];
+    const num = (x) => (x == null ? null : Number(x));
     return [...$('le-itens').querySelectorAll('.item-ed')].map(d => {
       const ins = d.querySelectorAll('input');
-      const qtd = lerNumero(ins[1].value);
+      const o = orig[Number(d.dataset.i)] || null; // o item como veio: a unidade, a nota e o preço com 3 casas não se perdem
+      const nome = ins[0].value.trim();
       const valor = lerValor(ins[2].value);
-      return { nome: ins[0].value.trim(), qtd: qtd && qtd > 0 ? qtd : null, unitario: qtd && qtd > 0 && valor != null ? Math.round(valor / qtd * 1000) / 1000 : null, valor };
+      if (d.classList.contains('desc')) {
+        if (!valor) return { nome: nome === 'Desconto' ? '' : nome, qtd: null, unitario: null, valor: null };
+        if (o && ehDesconto(o) && num(o.valor) === -valor && (o.nome || '') === nome) return o;
+        return Object.assign({}, ehDesconto(o) ? o : (o && o.nota ? { nota: o.nota } : {}), { nome: nome || 'Desconto', qtd: 1, unitario: -valor, valor: -valor });
+      }
+      let qtd = lerNumero(ins[1].value);
+      if (!(qtd > 0)) qtd = null;
+      const conta = (q, v) => (q && v != null ? Math.round(v / q * 1000) / 1000 : null);
+      if (!o || ehDesconto(o)) return Object.assign(o && o.nota ? { nota: o.nota } : {}, { nome, qtd, unitario: conta(qtd, valor), valor });
+      const mesma = num(o.qtd) === qtd && num(o.valor) === valor;
+      if (mesma && (o.nome || '') === nome) return o;
+      const x = Object.assign({}, o, { nome });
+      if (!mesma) { Object.assign(x, { qtd, valor, unitario: conta(qtd, valor) }); delete x.desconto; }
+      return x;
     }).filter(i => i.nome || i.valor != null);
+  }
+  function lerLancEd() {
+    return {
+      dataHora: $('le-data').value && $('le-data').value !== paraInputLocal(EDIT.orig.dataHora) ? new Date($('le-data').value).getTime() : EDIT.orig.dataHora, // (sem mexer, os segundos ficam)
+      participante: $('le-part').value.trim(), descricao: $('le-desc').value.trim(), itens: lerItensEd(),
+      valorTotal: lerValor($('le-valor').value), categoria: $('le-cat').value, meioPagamento: $('le-meio').value,
+      banco: ehDinheiro($('le-meio').value) ? '' : $('le-banco').value.trim(), titular: $('le-titular').value.trim(),
+      estabelecimento: $('le-estab').value.trim(), status: $('le-sit').value
+    };
   }
   function somaItens() {
     const it = lerItensEd();
@@ -1284,6 +1450,7 @@ const VERSAO_ADMIN = '16';
   }
   $('lanc-editar-corpo').addEventListener('change', (e) => { if (e.target.id === 'le-meio') travarBanco(); });
   $('lanc-editar-corpo').addEventListener('input', (e) => { if (e.target.closest('#le-itens')) somaItens(); });
+  $('lanc-editar-corpo').addEventListener('sinal', (e) => { const d = e.target.closest('.item-ed'); if (d) trocarDesconto(d, e.detail && e.detail.colado ? true : !d.classList.contains('desc')); });
   $('lanc-editar-corpo').addEventListener('click', async (e) => {
     if (e.target.closest('[data-voltar-form]')) { voltar(); return; }
     if (e.target.id === 'le-add') { $('le-itens').insertAdjacentHTML('beforeend', itemEdHtml()); return; }
@@ -1294,19 +1461,12 @@ const VERSAO_ADMIN = '16';
       return;
     }
     if (e.target.id !== 'le-salvar') return;
-    const l = lancPorId(DADOS.id);
-    const dados = {
-      id: l.id,
-      dataHora: $('le-data').value ? new Date($('le-data').value).getTime() : l.dataHora,
-      participante: $('le-part').value.trim(), descricao: $('le-desc').value.trim(), itens: lerItensEd(),
-      valorTotal: lerValor($('le-valor').value), categoria: $('le-cat').value, meioPagamento: $('le-meio').value,
-      banco: ehDinheiro($('le-meio').value) ? '' : $('le-banco').value.trim(), titular: $('le-titular').value.trim(),
-      estabelecimento: $('le-estab').value.trim(), status: $('le-sit').value
-    };
+    const dados = soMudou(EDIT.inicial, lerLancEd()); // v17
+    if (!Object.keys(dados).length) { voltar(); return; }
+    dados.id = EDIT.id;
     e.target.disabled = true;
     const ok = await tentar(chamar('admSalvarLancamento', dados), 'Lançamento salvo.');
-    e.target.disabled = false;
-    if (ok) { await carregar(); voltar(); }
+    if (ok) { await carregar(); voltar(); } else e.target.disabled = false;
   });
 
   // ---------------- Pessoas ----------------
@@ -1779,6 +1939,8 @@ const VERSAO_ADMIN = '16';
       '<label class="add" for="ve-foto"><span>＋</span>Adicionar</label><input type="file" id="ve-foto" accept="image/*" multiple hidden></div>' +
       '<p class="erro" id="ve-erro"></p>' +
       '<div class="acoes" style="margin:18px 0"><button class="botao" type="button" data-voltar-form>Cancelar</button><button class="botao primario" type="button" id="ve-salvar">Salvar</button></div></div>';
+    EDIT = { id: v.id, orig: JSON.parse(JSON.stringify(v)), inicial: {} }; // v17
+    $('veiculo-editar-corpo')._eram = new Map(camposEd().map(e => [chaveCampo(e), e.value]));
     vigiarSalvar($('veiculo-editar-corpo'), $('ve-salvar')); // v7
     // v8: carro ou moto: os pneus da troca antiga mudam (moto: 2, sem estepe)
     $('ve-tipo').addEventListener('change', () => {
@@ -1852,12 +2014,20 @@ const VERSAO_ADMIN = '16';
     });
     if (erroPneu) { $('ve-erro').textContent = erroPneu; return; }
     const tq = lerNumero($('ve-tanque').value);
-    const d = { montadora: $('ve-montadora').value, modelo: $('ve-modelo').value, ano: Number($('ve-ano').value) || '', placa: $('ve-placa').value, cor: $('ve-cor').value,
+    const tela = { montadora: $('ve-montadora').value, modelo: $('ve-modelo').value, ano: Number($('ve-ano').value) || '', placa: $('ve-placa').value, cor: $('ve-cor').value,
       observacao: $('ve-obs').value, tanque: tq == null ? '' : tq, pneusInicio: Object.keys(pneus).length ? pneus : null, tipo: $('ve-tipo').value }; // v8: tipo
+    // v17: só o que mudou (os pneus: a troca antiga inteira, se algum mudou)
+    const v0 = EDIT.orig;
+    const chavePn = (p) => JSON.stringify(Object.keys(p || {}).sort().map(k => [k, p[k].data || '', p[k].km == null ? null : Number(p[k].km), p[k].marca || '', p[k].medida || '']));
+    const d = {};
+    Object.keys(tela).forEach((k) => {
+      const igual = k === 'pneusInicio' ? chavePn(tela[k]) === chavePn(v0.pneusInicio) : k === 'tipo' ? (tela.tipo === 'moto') === (v0.tipo === 'moto') : String(tela[k] == null ? '' : tela[k]).trim() === String(v0[k] == null ? '' : v0[k]).trim();
+      if (!igual) d[k] = tela[k];
+    });
+    if (!Object.keys(d).length) { voltar(); return; }
     e.target.disabled = true;
     const ok = await tentar(chamar('admSalvarVeiculo', DADOS.id, d), 'Veículo salvo.');
-    e.target.disabled = false;
-    if (ok) { await carregar(); voltar(); }
+    if (ok) { await carregar(); voltar(); } else e.target.disabled = false;
   });
 
   // ---------------- v6: Relatório do veículo (as mesmas telas do app) ----------------
@@ -1969,24 +2139,29 @@ const VERSAO_ADMIN = '16';
       '<div class="acoes" style="margin:18px 0 10px"><button class="botao" type="button" data-voltar-form>Cancelar</button><button class="botao primario" type="button" id="ge-salvar">Salvar</button></div>' +
       '<button class="botao perigo largo-adm" type="button" id="ge-excluir">Excluir ' + esc(t[1].toLowerCase()) + '</button></div>';
     $('gasto-editar-corpo').innerHTML = html;
+    EDIT = { id: r.id, orig: r, inicial: lerGastoEd() }; // v17
     vigiarSalvar($('gasto-editar-corpo'), $('ge-salvar')); // v7
     return true;
   };
-  $('gasto-editar-corpo').addEventListener('click', async (e) => {
-    if (e.target.closest('[data-voltar-form]')) { voltar(); return; }
-    if (e.target.id === 'ge-excluir') { if (await excluirGasto(DADOS.id)) history.go(DADOS.deVer ? -2 : -1); return; } // v6
-    if (e.target.id !== 'ge-salvar') return;
-    const r = registroPorId(DADOS.id);
-    const q = (id) => $(id);
-    const d = { id: r.id, data: q('ge-data').value, descricao: q('ge-desc').value, local: q('ge-local').value, status: q('ge-sit').value };
+  function lerGastoEd() {
+    const q = $;
+    const d = { data: q('ge-data').value, descricao: q('ge-desc').value, local: q('ge-local').value, status: q('ge-sit').value };
     if (q('ge-valor')) { d.valor = lerValor(q('ge-valor').value); d.formaPagamento = q('ge-pag').value; }
     if (q('ge-comb')) { d.combustivel = q('ge-comb').value; d.precoLitro = lerNumero(q('ge-preco').value); d.litros = lerNumero(q('ge-litros').value); d.tanqueCheio = q('ge-cheio').checked; }
     if (q('ge-km')) d.hodometro = lerNumero(q('ge-km').value.replace(/\./g, ''));
     if (q('ge-seguradora')) { d.seguradora = q('ge-seguradora').value; d.apolice = q('ge-apolice').value; d.validade = q('ge-validade').value; }
+    return d;
+  }
+  $('gasto-editar-corpo').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-voltar-form]')) { voltar(); return; }
+    if (e.target.id === 'ge-excluir') { if (await excluirGasto(DADOS.id)) history.go(DADOS.deVer ? -2 : -1); return; } // v6
+    if (e.target.id !== 'ge-salvar') return;
+    const d = soMudou(EDIT.inicial, lerGastoEd()); // v17: só o que mudou
+    if (!Object.keys(d).length) { voltar(); return; }
+    d.id = EDIT.id;
     e.target.disabled = true;
     const ok = await tentar(chamar('admSalvarRegistro', d), 'Gasto salvo.');
-    e.target.disabled = false;
-    if (ok) { await carregar(); voltar(); }
+    if (ok) { await carregar(); voltar(); } else e.target.disabled = false;
   });
 
   // ---------------- Mais ----------------
@@ -2041,15 +2216,62 @@ const VERSAO_ADMIN = '16';
       const u = lista[0];
       if (u) {
         const hoje = new Date(u.em).toDateString() === new Date().toDateString();
-        h += `<div class="ok">✓ Última cópia: ${hoje ? 'hoje, ' : ''}${dataHoraCopia(u.em).replace(' · ', ' às ')}</div>`;
+        h += restaurada ? `<div class="ok">✓ ${esc(restaurada)}</div>` : `<div class="ok">✓ Última cópia: ${hoje ? 'hoje, ' : ''}${dataHoraCopia(u.em).replace(' · ', ' às ')}</div>`;
       } else h += '<div class="dica-txt">Nenhuma cópia ainda. A primeira sai hoje à meia-noite (ou toque em "Fazer uma cópia agora").</div>';
+      const podeRestaurar = Array.isArray(COPIAS.antes); // v17 (servidor v26 em diante)
+      (COPIAS.antes || []).forEach((c) => {
+        h += `<div class="cp-antes"><b>↩ Planilha de antes de restaurar</b><span>Guardada em ${dataHoraCopia(c.em).replace(' · ', ', ')}. ${c.apagaEm && c.apagaEm - Date.now() < 29 * UM_DIA ? 'Fica aqui até ' + new Date(c.apagaEm).toLocaleDateString('pt-BR') : 'Fica aqui por 30 dias'}.</span>` +
+          `<div class="bts"><button class="botao pequeno" type="button" data-restaurar-copia="${esc(c.id)}"${restaurando ? ' disabled' : ''}>Voltar para esta</button><a target="_blank" rel="noopener" href="${esc(c.url)}">abrir</a></div></div>`;
+      });
       const mostra = copiasTodas ? lista : lista.slice(0, 3);
-      h += mostra.map(c => `<div class="lin"><span>${dataHoraCopia(c.em)} <small>(${DIAS_SEMANA[new Date(c.em).getDay()]})</small></span><a target="_blank" rel="noopener" href="${esc(c.url)}">abrir</a></div>`).join('');
+      h += mostra.map(c => `<div class="lin"><span>${dataHoraCopia(c.em)} <small>(${DIAS_SEMANA[new Date(c.em).getDay()]})</small></span><span class="acs"><a target="_blank" rel="noopener" href="${esc(c.url)}">abrir</a>` +
+        `${podeRestaurar ? `<a href="#" data-restaurar-copia="${esc(c.id)}">restaurar</a>` : ''}</span></div>`).join('');
       if (!copiasTodas && lista.length > 3) h += `<div class="lin mais"><span>… mais ${plural(lista.length - 3, '1 cópia', '# cópias')}</span><a href="#" data-copias-todas>ver todas (${lista.length})</a></div>`;
     }
     h += '<div class="bts">' + (COPIAS && COPIAS.pasta ? `<a class="botao pequeno" target="_blank" rel="noopener" href="${esc(COPIAS.pasta)}">📂 Abrir a pasta no Drive</a>` : '') +
       `<button class="botao pequeno primario" type="button" data-copia-agora${copiaFazendo ? ' disabled' : ''}>${copiaFazendo ? 'Fazendo a cópia…' : 'Fazer uma cópia agora'}</button></div></div>`;
     return h;
+  }
+  // v17: restaurar uma cópia (dois avisos; a planilha de agora fica guardada por 30 dias, para poder voltar)
+  let restaurando = false;
+  let restaurada = '';
+  function avisoRestaurar(titulo, html, botao) {
+    return new Promise((ok) => {
+      const j = abrirJanela(`<h3>${titulo}</h3>${html}<div class="botoes-j"><button class="botao" data-nao type="button">Cancelar</button><button class="botao perigo" data-sim type="button">${botao}</button></div>`, { aoFechar: () => ok(false), fecharFora: false });
+      j.querySelector('[data-nao]').onclick = () => { janelaAberta.aoFechar = null; fecharJanela(); ok(false); };
+      j.querySelector('[data-sim]').onclick = () => { janelaAberta.aoFechar = null; fecharJanela(); quandoVoltou(() => ok(true)); };
+    });
+  }
+  async function restaurarCopia(id) {
+    if (restaurando || !COPIAS) return;
+    const volta = (COPIAS.antes || []).find(c => c.id === id);
+    const c = volta || (COPIAS.copias || []).find(x => x.id === id);
+    if (!c) return;
+    const [dia, h] = dataHoraCopia(c.em).split(' · ');
+    const ok1 = await avisoRestaurar(volta ? 'Voltar para a planilha de antes?' : `Restaurar a cópia de ${dia}?`,
+      `<p>A planilha volta a ficar como estava ${volta ? 'em <b>' + dia + ', ' + h + '</b>, antes de você restaurar' : 'às ' + h + ' desse dia'}.</p>` +
+      '<p>O que foi lançado depois continua nos celulares, e eles mandam de novo sozinhos. O que foi excluído depois pode voltar a aparecer.</p>', volta ? 'Voltar' : 'Restaurar');
+    if (!ok1) return;
+    const ok2 = await avisoRestaurar('⚠️ Tem certeza?', `<p>A planilha de agora vai ser trocada pela ${volta ? 'de' : 'cópia de'} <b>${dia}, ${h}</b>.</p>` +
+      '<p>Antes disso, a planilha de agora fica guardada. Se você se arrepender, dá para voltar para ela.</p>', volta ? 'Sim, voltar' : 'Sim, restaurar');
+    if (!ok2) return;
+    restaurando = true;
+    trocarCopias();
+    aviso('Restaurando… pode levar alguns minutos. Não feche o app.', 300000);
+    let r = null;
+    try {
+      r = await api('chamar', { fn: 'admRestaurarCopia', args: [id] }, { tempoMs: 360000 }).then(x => x.resultado);
+    } catch (e) {
+      if (!(e instanceof ErroSessao)) aviso('Não restaurou: ' + erroMsg(e), 8000);
+    }
+    restaurando = false;
+    if (r) {
+      COPIAS = r;
+      restaurada = (volta ? 'Voltou para a planilha de ' : 'Restaurada a cópia de ') + dia + ', ' + h;
+      aviso('Pronto. Os celulares conferem sozinhos na próxima sincronização.', 6000);
+      await carregar({ tudo: true });
+    }
+    if (TELA === 'mais') trocarCopias();
   }
   function trocarCopias() { const c = $('cps'); if (c) c.outerHTML = htmlCopias(); }
   async function buscarCopias() {
@@ -2062,6 +2284,8 @@ const VERSAO_ADMIN = '16';
   $('mais-corpo').addEventListener('click', async (e) => {
     if (e.target.closest('[data-drive]')) { explicarDrive(); return; }
     if (e.target.closest('[data-copias-todas]')) { e.preventDefault(); copiasTodas = true; trocarCopias(); return; }
+    const rc = e.target.closest('[data-restaurar-copia]');
+    if (rc) { e.preventDefault(); restaurarCopia(rc.dataset.restaurarCopia); return; } // v17
     if (e.target.closest('[data-copia-agora]')) {
       if (copiaFazendo) return;
       copiaFazendo = true; trocarCopias();
@@ -2207,6 +2431,9 @@ const VERSAO_ADMIN = '16';
       (m.texto ? `<div class="m-txt">✍️ ${esc(m.texto)}</div>` : '') +
       // v3: só a transcrição dá para selecionar (e copiar)
       (m.transcricao ? `<div class="m-txt selecionavel">🎤 “${esc(m.transcricao)}”</div>` : m.audioId ? `<div class="dica-txt">${m.iaErro ? '<span style="color:var(--vermelho)">' + esc(m.iaErro) + '</span> ' : 'Transcrição ainda não feita. '}</div>` : '') +
+      // v17: os últimos erros do app no celular de quem pediu (vão junto com o pedido)
+      ((m.erros || []).length ? `<details class="m-erros"><summary>🧰 ${plural(m.erros.length, '1 erro do app', '# erros do app')} neste celular</summary>` +
+        m.erros.map(x => `<div class="selecionavel"><b>${esc(x.onde || '')}</b> ${esc(x.msg || '')}<small>${x.em ? quandoCurto(x.em) : ''}${x.v ? ' · v' + esc(x.v) : ''}${x.n > 1 ? ' · ' + x.n + ' vezes' : ''}</small></div>`).join('') + '</details>' : '') +
       '<div class="m-fotos oculto" data-fotos></div><div class="m-midia" data-midia></div><div class="bts">' +
       (nImagens(m) ? `<button class="botao pequeno" type="button" data-carregar="imagens">🖼️ ${nImagens(m) > 1 ? 'Ver as imagens (' + nImagens(m) + ')' : (m.imagemId ? 'Ver a tela' : 'Ver a foto')}</button>` : '') +
       (m.audioId ? '<button class="botao pequeno" type="button" data-carregar="audio">▶️ Ouvir</button>' : '') +
@@ -2553,7 +2780,7 @@ const VERSAO_ADMIN = '16';
   const TIPOS_AVISO = [
     ['melhoria', '🐞 Pedido de melhoria ou correção', ''],
     ['senha', '🔑 Pedido de código para trocar a senha', 'você manda o código pelo WhatsApp'],
-    ['cadastro', '👤 Pessoa excluída pedindo para voltar', 'você aceita ou recusa em Pessoas'],
+    ['cadastro', '👤 Conta nova ou pessoa pedindo para voltar', 'quando alguém cria uma conta, ou um excluído pede para voltar'], // v17
     ['drive', '☁️ Google Drive ficando cheio', 'quando passar de 80% e de 95%'] // v12
   ];
   const suportaAvisos = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -2601,7 +2828,7 @@ const VERSAO_ADMIN = '16';
         '<div class="botoes-linha"><button class="botao pequeno" type="button" data-av-teste>Mandar um aviso de teste</button></div><div data-av-msg></div>';
       html += '</div><div class="caixa" id="av-diag">' + htmlDiag(); // v7: testar passo a passo
     } else {
-      html += '<h4>Avisos neste celular</h4><p class="dica-txt">Receba um aviso no celular, mesmo com o app fechado, quando chegar um pedido de melhoria, um pedido de código de senha ou um pedido de cadastro de quem foi excluído.</p>' +
+      html += '<h4>Avisos neste celular</h4><p class="dica-txt">Receba um aviso no celular, mesmo com o app fechado, quando chegar um pedido de melhoria, um pedido de código de senha, uma conta nova ou alguém excluído pedindo para voltar.</p>' +
         '<button class="botao primario" type="button" data-av-ligar>🔔 Ligar os avisos neste celular</button><div data-av-msg></div>';
     }
     html += '</div>';
@@ -2951,7 +3178,7 @@ const VERSAO_ADMIN = '16';
     PORTAO = false;
     history.replaceState({ tela: 'inicio', d: 0 }, '', location.pathname);
     mostrar('inicio');
-    carregar().then(depoisDeEntrar);
+    mostrarGuardado().then(() => carregar()).then(depoisDeEntrar); // v17: o que estava guardado aparece na hora
   }
   /** v5: tocou num aviso com o app fechado (abre a tela dele) e os pedidos do 🐞 que ficaram esperando. */
   function depoisDeEntrar() {
@@ -3038,6 +3265,8 @@ const VERSAO_ADMIN = '16';
   }
   function sairLocal(msg) {
     SenhaSalva.esquecer(); // v14
+    esquecerDados(); // v17
+    COPIAS = null;
     TOKEN = '';
     guardar('adm_token', null);
     mostrarEntrar(msg);
@@ -3129,7 +3358,7 @@ const VERSAO_ADMIN = '16';
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (pedimosAtualizacao) { pedimosAtualizacao = false; location.reload(); } });
     window.addEventListener('load', async () => {
       try {
-        const reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
+        const reg = await navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }); // v17: a versão nova vem inteira da internet
         const avisar = (w) => { swEsperando = w; if (TELA === 'inicio') redesenhar(); };
         if (reg.waiting && navigator.serviceWorker.controller) avisar(reg.waiting);
         reg.addEventListener('updatefound', () => {
@@ -3306,9 +3535,10 @@ const VERSAO_ADMIN = '16';
       // v5: a janela fecha na hora; o pedido fica guardado e vai com qualquer internet (mesmo com o app fechado)
       const registro = { id: pedido.id, criadoEm: Date.now(), tela: pedido.tela.num, nomeTela: pedido.tela.nome, texto, duracao: pedido.duracao || 0,
         versaoApp: 'admin ' + VERSAO_ADMIN, aparelho: descricaoAparelho(), audio: pedido.audio || null, imagem: pedido.imagem || null,
-        fotos: pedido.fotos.map(f => f.blob) };
+        fotos: pedido.fotos.map(f => f.blob), erros: ErrosApp.lista() }; // v17: os últimos erros do app neste aparelho
       try {
         await AdminFundo.enfileirar(registro);
+        ErrosApp.limpar(); // vão com este pedido
       } catch (e) {
         erro('Não foi possível guardar o pedido: ' + erroMsg(e));
         return;
